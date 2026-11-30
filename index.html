@@ -3912,6 +3912,8 @@
     const rDate = document.getElementById("attReportDate").value.trim();
     if (!fw || !reporter || !rDate) { toast("נא למלא תאריך, מסגרת ושם מדווח", "err"); return; }
     if (!/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(rDate)) { toast("תאריך לא תקין - יש להזין dd/mm/yyyy", "err"); return; }
+    { const [dd, mm, yy] = rDate.split("/").map(Number); const dt = new Date(yy, mm - 1, dd);
+      if (dt.getFullYear() !== yy || dt.getMonth() !== mm - 1 || dt.getDate() !== dd) { toast(`התאריך ${rDate} לא קיים`, "err"); return; } }
 
     const records = attendanceSoldiers.map((s, idx) => {
       const isPres = document.querySelector(`input[name="attMain_${idx}"]:checked`).value === "נוכח";
