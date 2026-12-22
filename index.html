@@ -467,7 +467,15 @@
     .modal-box { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: var(--space-5); max-width: 440px; width: 100%; text-align: center; box-shadow: var(--shadow-float) }
     .ltr { direction: ltr; unicode-bidi: isolate; display: inline-block; }
     .sticky-actions { position: sticky; bottom: 0; z-index: 5; }
-  </style>
+      .doh1-top { font-size: 15px; margin-bottom: 6px; }
+    .doh1-grp { border: 1px solid var(--line); border-radius: var(--radius-md); padding: 10px 12px; margin-bottom: 8px; background: var(--surface); }
+    .doh1-grp.warn { border-color: var(--signal); }
+    .doh1-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .doh1-grp details summary { cursor: pointer; font-size: 13px; margin-top: 6px; }
+    .doh1-nm { font-size: 13.5px; padding: 2px 0; }
+    .doh1-note { color: var(--warn); }
+    .doh1-grp .muted, .doh1-top + .muted { color: var(--ink-muted); font-size: 12.5px; }
+</style>
 </head>
 <body>
   <div id="netBar"></div>
@@ -1008,6 +1016,7 @@
           <button type="button" class="btn-action btn-primary" onclick="copyTextArea('hcRepText')">העתק</button>
         </div>
       </div>
+      <div id="hcDoh1Out" class="hidden" style="margin-top:12px;"></div>
     </div>
   </div>
 
@@ -4561,6 +4570,7 @@
     document.getElementById("repPresenceControls").classList.toggle("hidden", dom !== "presence");
     document.getElementById("repWeaponsControls").classList.toggle("hidden", dom !== "weapons");
     document.getElementById("hcRepOut").classList.add("hidden");
+    document.getElementById("hcDoh1Out").classList.add("hidden");
   }
 
   function onRepWpnTypeChange() {
@@ -4581,6 +4591,100 @@
     document.getElementById("repWpnFwSel").innerHTML = fws.map(fw => `<option value="${escapeHtml(fw)}">${escapeHtml(fw)}</option>`).join("");
     document.getElementById("repWpnToolSel").innerHTML = (db.weaponsTools || []).map(t => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join("");
     fillSelect("repWpnSoldierSel", soldierSelectItems(db.masterSoldiers || []));
+    const typeSel = document.getElementById("repPresType");
+    const hasDoh1 = [...typeSel.options].some(o => o.value === "doh1");
+    if (currentUser && currentUser.permissions && currentUser.permissions.adminPanel && !hasDoh1) typeSel.insertAdjacentHTML("beforeend", '<option value="doh1">ייצוא לדוח 1 (קודקוד)</option>');
+  }
+
+  // ==========================================
+  // ייצוא לדוח 1 (קודקוד) - רק "שלומי"
+  // כל סטטוס = ערימת מ"א אחת להדבקה ב"הזנה מרובה" (קודקוד מפריד לבד כל 7 ספרות)
+  // ==========================================
+  const DOH1_GROUPS = [
+    { key: "נוכחות מלאה", kod: 'בשמ"פ · ביחידה' },
+    { key: "מגיע היום", kod: 'בשמ"פ · ביחידה' },
+    { key: "יוצא היום", kod: 'בשמ"פ · ביחידה' },
+    { key: "חופשה", kod: 'בשמ"פ · ימי ריענון במהלך שמ"פ' },
+    { key: "גימלים", kod: "בשמ\"פ · מחלה (ג')" },
+    { key: "שוחרר", kod: 'לא בשמ"פ · שוחרר' },
+    { key: "אחר", kod: "לבחירה לפי ההערה" },
+    { key: "אינו נוכח - ללא פירוט", kod: "לבחירה" },
+    { key: "לא דווח", kod: "חסר דיווח באפליקציה" }
+  ];
+  let doh1Piles = {};
+
+  function doh1StatusOf(cell, pres) {
+    const c = String(cell || "").trim();
+    if (!c || c === "-") return pres === "V" ? { k: "נוכחות מלאה" } : pres === "X" ? { k: "אינו נוכח - ללא פירוט" } : { k: "לא דווח" };
+    if (c.startsWith("אחר")) return { k: "אחר", note: c.replace(/^אחר\s*[-:]?\s*/, "").trim() };
+    if (c.includes("חופשה")) return { k: "חופשה" };
+    if (c.includes("גימלים") || c.includes("ג'")) return { k: "גימלים" };
+    if (c.includes("שוחרר")) return { k: "שוחרר" };
+    if (c.includes("מגיע היום")) return { k: "מגיע היום" };
+    if (c.includes("יוצא היום")) return { k: "יוצא היום" };
+    if (c.includes("נוכחות מלאה") || c === "V") return { k: "נוכחות מלאה" };
+    return { k: "אחר", note: c };
+  }
+
+  function doh1Pn(pn) {
+    let d = String(pn || "").replace(/\D/g, "");
+    if (d && d.length < 7) d = d.padStart(7, "0");
+    return d.length === 7 ? d : "";
+  }
+
+  function renderDoh1(db, colIdx, eurDate) {
+    const active = new Set(db.activeNames || []);
+    const pnByName = {};
+    (db.masterSoldiers || []).forEach(s => { if (s.isActive) pnByName[s.name] = s.personalNumber; });
+    const groups = {}; DOH1_GROUPS.forEach(g => { groups[g.key] = []; });
+    const badPn = [], seen = new Set();
+    db.names.forEach((nm, i) => {
+      if (!active.has(nm) || seen.has(nm) || /^QA\s/.test(nm)) return;
+      seen.add(nm);
+      const st = doh1StatusOf(db.detailed[i][colIdx], String(db.presence[i][colIdx] || ""));
+      const pn = doh1Pn(pnByName[nm]);
+      if (!pn) { badPn.push(nm); return; }
+      groups[st.k].push({ nm, pn, fw: normalizeFramework(db.frameworks[i]), note: st.note || "" });
+    });
+    // חיילים פעילים שאין להם שורה במטריצה - לא דווחו
+    (db.masterSoldiers || []).forEach(s => {
+      if (!s.isActive || seen.has(s.name) || /^QA\s/.test(s.name)) return;
+      seen.add(s.name);
+      const pn = doh1Pn(s.personalNumber);
+      if (pn) groups["לא דווח"].push({ nm: s.name, pn, fw: normalizeFramework(s.framework), note: "" }); else badPn.push(s.name);
+    });
+    doh1Piles = {};
+    const total = Object.values(groups).reduce((a, g) => a + g.length, 0);
+    const inUnit = ["נוכחות מלאה", "מגיע היום", "יוצא היום"].reduce((a, k) => a.concat(groups[k]), []);
+    const sortHe = arr => arr.slice().sort((a, b) => a.nm.localeCompare(b.nm, "he"));
+    const block = (id, title, sub, arr, warn) => {
+      if (!arr.length) return "";
+      doh1Piles[id] = sortHe(arr).map(x => x.pn).join("");
+      const names = sortHe(arr).map(x => `<div class="doh1-nm">${escapeHtml(x.nm)} <span class="muted">· ${escapeHtml(x.fw)}</span>${x.note ? ` <span class="doh1-note">– ${escapeHtml(x.note)}</span>` : ""}</div>`).join("");
+      return `<div class="doh1-grp${warn ? " warn" : ""}">
+        <div class="doh1-head"><div><b>${escapeHtml(title)} · ${arr.length}</b><div class="muted">${escapeHtml(sub)}</div></div>
+        <button type="button" class="btn-mini home" onclick="copyDoh1('${id}', ${arr.length})">העתק ${arr.length} מ"א</button></div>
+        <details><summary class="muted">שמות</summary>${names}</details></div>`;
+    };
+    let h = `<div class="doh1-top"><b>דוח 1 · ${escapeHtml(eurDate)}</b> · ${total} חיילים</div>`;
+    if (groups["לא דווח"].length) h += `<div class="status-box status-err" style="display:block">חסר דיווח ל-${groups["לא דווח"].length} חיילים – הדוח לא שלם</div>`;
+    h += `<div class="muted" style="margin:6px 0 10px">בקודקוד: הזנה מרובה ← הדבקה ← הזנת סטטוס. להתחיל ב"כל הנמצאים ביחידה" ואחריו החריגים.</div>`;
+    h += block("unit", "כל הנמצאים ביחידה", 'בקודקוד: בשמ"פ · ביחידה (נוכחות מלאה + מגיע היום + יוצא היום)', inUnit);
+    DOH1_GROUPS.forEach((g, n) => {
+      if (["נוכחות מלאה", "מגיע היום", "יוצא היום"].includes(g.key) && groups[g.key].length === inUnit.length) return;
+      h += block("g" + n, g.key, "בקודקוד: " + g.kod, groups[g.key], g.key === "לא דווח" || g.key.startsWith("אינו נוכח"));
+    });
+    if (badPn.length) h += `<div class="status-box status-err" style="display:block">ללא מ"א תקין (7 ספרות), לא נכללו: ${badPn.map(escapeHtml).join(", ")}</div>`;
+    const out = document.getElementById("hcDoh1Out");
+    out.innerHTML = h;
+    out.classList.remove("hidden");
+  }
+
+  async function copyDoh1(id, n) {
+    const txt = doh1Piles[id] || "";
+    try { await navigator.clipboard.writeText(txt); }
+    catch (e) { const ta = document.createElement("textarea"); ta.value = txt; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove(); }
+    toast(`הועתקו ${n} מספרים אישיים ✓`, "ok");
   }
 
   function generateHighCommandReport() {
@@ -4623,6 +4727,12 @@
     if (colIdx === -1) { showBox("hcRepErr", `לא נמצאו נתונים לתאריך ${eurDate} (מוצגים עד 90 ימים אחרונים)`, false); return; }
 
     const rType = document.getElementById("repPresType").value, targetFw = document.getElementById("repPresFw").value;
+    document.getElementById("hcDoh1Out").classList.add("hidden");
+    if (rType === "doh1") {
+      if (!(currentUser && currentUser.permissions && currentUser.permissions.adminPanel)) { showBox("hcRepErr", "אין הרשאה", false); return; }
+      document.getElementById("hcRepOut").classList.add("hidden");
+      renderDoh1(db, colIdx, eurDate); return;
+    }
     const active = new Set(db.activeNames || []);
     let msg = "";
     if (rType === "detailed") {
