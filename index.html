@@ -620,6 +620,7 @@
   <div id="screenSignatures" class="narrow-wrap hidden">
     <div class="card">
       <h2>טופס חתימות</h2>
+      <div id="weaponGateNote" class="hidden" style="background:var(--warn-soft);color:var(--warn);border-radius:10px;padding:10px 12px;margin-bottom:10px;font-weight:600;">היום הראשון שלך במילואים – קודם כל חתימה על הנשק.</div>
       <div id="gearLoading" class="loading-msg">טוען ציוד...</div>
       <div id="gearContent" class="hidden">
         <div class="btn-tab-container">
@@ -1745,12 +1746,22 @@
     // חייל פשוט נכנס ישר למשימה שלו. כל השאר - למסך הבית (תמונת מצב + דורש טיפול)
     document.body.classList.add("has-tabbar");
     document.getElementById("tabBar").classList.remove("hidden");
-    if (pendingGo && resolveGo(pendingGo)) { const g = resolveGo(pendingGo); pendingGo = null; navTab(g); }
+    if (weaponGateActive()) { pendingGo = null; openScreen("signatures"); }
+    else if (pendingGo && resolveGo(pendingGo)) { const g = resolveGo(pendingGo); pendingGo = null; navTab(g); }
     else if (isPlainSoldier()) openScreen("shavzak_view");
     else openHome();
     pendingGo = null;
     refreshPushAfterLogin();
     prefetchCommon();
+  }
+
+  // טופס חתימה על נשק קופץ בכניסה ביום הראשון, עד שהחייל חותם על נשק
+  function todayEurLocal() { const d = new Date(); return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`; }
+  function weaponGateActive() {
+    const g = currentUser && currentUser.weaponGate;
+    const on = Boolean(g && g.required && g.day === todayEurLocal());
+    const note = document.getElementById("weaponGateNote"); if (note) note.classList.toggle("hidden", !on);
+    return on;
   }
 
   function hideAllScreens() {
@@ -3684,10 +3695,9 @@
       <div class="wp-sight-box hidden" style="margin-top:8px;"><label class="wp-sight-lbl" style="color:var(--olive);"></label><input type="text" class="wp-sight-serial"></div>
       <div class="wp-kit-container">
         <div style="font-weight:bold;color:var(--olive);margin-bottom:6px;">ציוד נשקייה נלווה:</div>
-        <label style="font-size:0.85rem;">מחסניות:</label><select class="wp-mags">${[0,1,2,3,4,5,6,7,8,9,10].map(n => `<option value="${n}">${n === 0 ? "0 מחסניות" : n}</option>`).join("")}</select>
-        <label class="kit-check"><input type="checkbox" class="wp-makpork"><span>מקפורק</span></label>
-        <label class="kit-check"><input type="checkbox" class="wp-strap"><span>רצועה לנשק</span></label>
-        <label class="kit-check"><input type="checkbox" class="wp-glasses"><span>משקפי "שומר אחי"</span></label>
+        <label class="kit-check"><input type="checkbox" class="wp-glasses"><span>משקפי מגן</span></label>
+        <label class="kit-check"><input type="checkbox" class="wp-mags5"><span>5 מחסניות</span></label>
+        <label class="kit-check"><input type="checkbox" class="wp-strap"><span>רצועה</span></label>
       </div>`;
     container.appendChild(div);
   }
@@ -3703,7 +3713,7 @@
     const toolVal = box.querySelector(".wp-tool").value;
     const hasSerial = inp.value.trim().length > 0;
     const isNon = ["כוונת", "מפרו", "מארס", "טריג'יקון", "ציין לייזר", "אמר\"ל", "עכבר"].some(nf => toolVal.indexOf(nf) !== -1);
-    box.querySelector(".wp-kit-container").style.display = (hasSerial && !isNon) ? "block" : "none";
+    box.querySelector(".wp-kit-container").style.display = (hasSerial && !isNon && (toolVal === "M16" || toolVal === "M4")) ? "block" : "none";
     const sightBox = box.querySelector(".wp-sight-box"), sightLbl = box.querySelector(".wp-sight-lbl"), sightInp = box.querySelector(".wp-sight-serial");
     if (hasSerial && toolVal === "M16") {
       sightBox.classList.remove("hidden"); sightLbl.innerText = "כוונת מפרו (מספר סידורי):"; sightInp.placeholder = "אופציונלי..."; sightInp.dataset.sightType = "מפרו";
@@ -3737,11 +3747,10 @@
       newItems.push({ toolName: name, serialNumber: serial });
       const sightInp = boxes[i].querySelector(".wp-sight-serial");
       if (sightInp && sightInp.value.trim() && sightInp.dataset.sightType) newItems.push({ toolName: sightInp.dataset.sightType, serialNumber: sightInp.value.trim() });
-      const mags = boxes[i].querySelector(".wp-mags");
-      if (mags && parseInt(mags.value, 10) > 0) newItems.push({ toolName: "מחסניות", serialNumber: mags.value });
-      if (boxes[i].querySelector(".wp-makpork").checked) newItems.push({ toolName: "מקפורק", serialNumber: "V" });
-      if (boxes[i].querySelector(".wp-strap").checked) newItems.push({ toolName: "רצועה לנשק", serialNumber: "V" });
-      if (boxes[i].querySelector(".wp-glasses").checked) newItems.push({ toolName: "משקפי שומר אחי", serialNumber: "V" });
+      const kitOn = boxes[i].querySelector(".wp-kit-container").style.display !== "none";
+      if (kitOn && boxes[i].querySelector(".wp-glasses").checked) newItems.push({ toolName: "משקפי מגן", serialNumber: "V" });
+      if (kitOn && boxes[i].querySelector(".wp-mags5").checked) newItems.push({ toolName: "מחסניות", serialNumber: "5" });
+      if (kitOn && boxes[i].querySelector(".wp-strap").checked) newItems.push({ toolName: "רצועה לנשק", serialNumber: "V" });
     }
     if (!returned.length && !newItems.length) { toast("לא סומנו זיכויים ולא הוזנו כלים חדשים", "err"); return; }
 
@@ -3756,6 +3765,9 @@
     const r = await apiCall({ action: "submit_weapons", license: finalLic, returnedItems: returned, newItems });
     setBtnBusy(btn, false);
     showBox("soldierActionStatus", r.message, isOk(r));
+    if (isOk(r) && currentUser && currentUser.weaponGate && newItems.some(it => !["משקפי מגן", "מחסניות", "רצועה לנשק"].includes(it.toolName))) {
+      currentUser.weaponGate.required = false; saveSession(); weaponGateActive();
+    }
     if (isOk(r)) await loadSoldierGearScreen(true);
   }
 
