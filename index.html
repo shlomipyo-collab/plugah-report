@@ -646,6 +646,11 @@
           <div id="weaponsNewContainer"></div>
           <button type="button" class="btn-add-line" onclick="addWeaponRow()">+ הוסף נשק/אמל"ח</button>
           <button type="button" id="btnSaveWeapons" class="btn-action btn-success" onclick="submitWeaponsAction()">שמור נשקייה</button>
+          <div id="extraMagsBox" class="item-box hidden" style="margin-top:14px;">
+            <label style="margin-top:0;">חתימה על מחסניות נוספות:</label>
+            <select id="extraMagsSel"></select>
+            <button type="button" id="btnExtraMags" class="btn-action btn-secondary" onclick="submitExtraMags()">חתום על מחסניות נוספות</button>
+          </div>
         </div>
 
         <div id="logisticsSection" class="hidden">
@@ -3670,6 +3675,13 @@
         <label class="return-check"><input type="checkbox" class="chk-wp-ret" data-tool="${escapeHtml(it.toolName)}" data-serial="${escapeHtml(it.serialNumber)}"> הזדכיתי על כלי זה</label>
       </div>`).join("") : '<div style="color:var(--ink-muted);font-size:0.85rem;">אין נשק או אמל"ח חתום כרגע.</div>';
 
+    const magsBox = document.getElementById("extraMagsBox");
+    if (magsBox) {
+      magsBox.classList.toggle("hidden", !s.weaponsItems.length);
+      const sel = document.getElementById("extraMagsSel");
+      if (!sel.options.length) sel.innerHTML = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => `<option value="${n}">${n} מחסניות</option>`).join("");
+    }
+
     const lgList = document.getElementById("logisticsCurrentList");
     lgList.innerHTML = s.logisticsItems.length ? s.logisticsItems.map(it => {
       const q = parseInt(it.quantityOrSerial, 10);
@@ -3698,6 +3710,7 @@
         <label class="kit-check"><input type="checkbox" class="wp-glasses"><span>משקפי מגן</span></label>
         <label class="kit-check"><input type="checkbox" class="wp-mags5"><span>5 מחסניות</span></label>
         <label class="kit-check"><input type="checkbox" class="wp-strap"><span>רצועה</span></label>
+        <label class="kit-check"><input type="checkbox" class="wp-makpork"><span>מקפורק</span></label>
       </div>`;
     container.appendChild(div);
   }
@@ -3751,6 +3764,7 @@
       if (kitOn && boxes[i].querySelector(".wp-glasses").checked) newItems.push({ toolName: "משקפי מגן", serialNumber: "V" });
       if (kitOn && boxes[i].querySelector(".wp-mags5").checked) newItems.push({ toolName: "מחסניות", serialNumber: "5" });
       if (kitOn && boxes[i].querySelector(".wp-strap").checked) newItems.push({ toolName: "רצועה לנשק", serialNumber: "V" });
+      if (kitOn && boxes[i].querySelector(".wp-makpork").checked) newItems.push({ toolName: "מקפורק", serialNumber: "V" });
     }
     if (!returned.length && !newItems.length) { toast("לא סומנו זיכויים ולא הוזנו כלים חדשים", "err"); return; }
 
@@ -3765,9 +3779,21 @@
     const r = await apiCall({ action: "submit_weapons", license: finalLic, returnedItems: returned, newItems });
     setBtnBusy(btn, false);
     showBox("soldierActionStatus", r.message, isOk(r));
-    if (isOk(r) && currentUser && currentUser.weaponGate && newItems.some(it => !["משקפי מגן", "מחסניות", "רצועה לנשק"].includes(it.toolName))) {
+    if (isOk(r) && currentUser && currentUser.weaponGate && newItems.some(it => !["משקפי מגן", "מחסניות", "רצועה לנשק", "מקפורק"].includes(it.toolName))) {
       currentUser.weaponGate.required = false; saveSession(); weaponGateActive();
     }
+    if (isOk(r)) await loadSoldierGearScreen(true);
+  }
+
+  // מחסניות נוספות - חתימה נפרדת, אחרי שהחייל כבר חתום על נשק (מתווסף לכמות הקיימת)
+  async function submitExtraMags() {
+    const n = parseInt(document.getElementById("extraMagsSel").value, 10);
+    if (!(n > 0)) return;
+    const btn = document.getElementById("btnExtraMags");
+    setBtnBusy(btn, true, "חותם...");
+    const r = await apiCall({ action: "submit_weapons", license: (soldierGearData && soldierGearData.license) || "ללא", returnedItems: [], newItems: [{ toolName: "מחסניות", serialNumber: String(n) }] });
+    setBtnBusy(btn, false);
+    showBox("soldierActionStatus", isOk(r) ? `נחתמו ${n} מחסניות נוספות` : r.message, isOk(r));
     if (isOk(r)) await loadSoldierGearScreen(true);
   }
 
