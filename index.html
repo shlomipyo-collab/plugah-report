@@ -4031,7 +4031,7 @@
       <div class="wp-kit-container">
         <div style="font-weight:bold;color:var(--olive);margin-bottom:6px;">ציוד נשקייה נלווה:</div>
         <label class="kit-check"><input type="checkbox" class="wp-glasses"><span>משקפי מגן</span></label>
-        <label class="kit-check"><input type="checkbox" class="wp-mags5"><span>5 מחסניות</span></label>
+        <label class="kit-check"><input type="checkbox" class="wp-mags"><span>מחסנית</span></label>
         <label class="kit-check"><input type="checkbox" class="wp-strap"><span>רצועה</span></label>
         <label class="kit-check"><input type="checkbox" class="wp-makpork"><span>מקפורק</span></label>
       </div>`;
@@ -4085,7 +4085,7 @@
       if (sightInp && sightInp.value.trim() && sightInp.dataset.sightType) newItems.push({ toolName: sightInp.dataset.sightType, serialNumber: sightInp.value.trim() });
       const kitOn = boxes[i].querySelector(".wp-kit-container").style.display !== "none";
       if (kitOn && boxes[i].querySelector(".wp-glasses").checked) newItems.push({ toolName: "משקפי מגן", serialNumber: "V" });
-      if (kitOn && boxes[i].querySelector(".wp-mags5").checked) newItems.push({ toolName: "מחסניות", serialNumber: "5" });
+      if (kitOn && boxes[i].querySelector(".wp-mags").checked) newItems.push({ toolName: "מחסניות", serialNumber: "1" });
       if (kitOn && boxes[i].querySelector(".wp-strap").checked) newItems.push({ toolName: "רצועה לנשק", serialNumber: "V" });
       if (kitOn && boxes[i].querySelector(".wp-makpork").checked) newItems.push({ toolName: "מקפורק", serialNumber: "V" });
     }
