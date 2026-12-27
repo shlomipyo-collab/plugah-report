@@ -1791,6 +1791,7 @@
     document.body.classList.add("has-tabbar");
     document.getElementById("tabBar").classList.remove("hidden");
     if (weaponGateActive()) { pendingGo = null; openScreen("signatures"); }
+    else if (mcLandingActive()) { pendingGo = null; openScreen("mandatory"); }
     else if (pendingGo && resolveGo(pendingGo)) { const g = resolveGo(pendingGo); pendingGo = null; navTab(g); }
     else if (isPlainSoldier()) openScreen("shavzak_view");
     else openHome();
@@ -2115,6 +2116,11 @@
   function canMandatory() {
     const p = (currentUser && currentUser.permissions) || {};
     return Boolean(p.mandatory || p.mandatoryAll || p.shavzakBuild || p.shavzakFinalApproval || p.adminPanel);
+  }
+  // עד 27/12 בשעה 18:00 - מפקדים וקצינים שנכנסים מגיעים ישר לתכני חובה
+  function mcLandingActive() {
+    const p = (currentUser && currentUser.permissions) || {};
+    return Date.now() < Date.parse("2026-12-27T18:00:00+02:00") && Boolean(p.mandatory || p.shavzakBuild) && !(p.mandatoryAll || p.shavzakFinalApproval || p.adminPanel);
   }
   function mcAll() {
     const p = (currentUser && currentUser.permissions) || {};
