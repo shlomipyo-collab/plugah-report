@@ -1790,8 +1790,8 @@
     // חייל פשוט נכנס ישר למשימה שלו. כל השאר - למסך הבית (תמונת מצב + דורש טיפול)
     document.body.classList.add("has-tabbar");
     document.getElementById("tabBar").classList.remove("hidden");
-    if (weaponGateActive()) { pendingGo = null; openScreen("signatures"); }
-    else if (mcLandingActive()) { pendingGo = null; openScreen("mandatory"); }
+    if (mcLandingActive()) { pendingGo = null; weaponGateActive(); openScreen("mandatory"); }
+    else if (weaponGateActive()) { pendingGo = null; openScreen("signatures"); }
     else if (pendingGo && resolveGo(pendingGo)) { const g = resolveGo(pendingGo); pendingGo = null; navTab(g); }
     else if (isPlainSoldier()) openScreen("shavzak_view");
     else openHome();
