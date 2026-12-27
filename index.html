@@ -274,7 +274,7 @@
     .mk-title-row { display: flex; align-items: center; gap: 10px; margin: 4px 0 12px; min-height: 36px; }
     .mk-h1 { font-family: var(--font-display); font-size: 22px; margin: 0; flex: 1; }
     .mk-back { background: none; border: none; color: var(--olive); font-weight: 600; font-size: 15px; padding: 6px 2px; cursor: pointer; white-space: nowrap; }
-    .mk-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .mk-stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
     .mk-stats .stat { font: inherit; color: inherit; width: 100%; }
     .mk-tile { font: inherit; color: inherit; width: 100%; }
     .mk-tile .hub-icon svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
@@ -564,7 +564,7 @@
 
     <div id="setPasswordBox" class="hidden" style="margin-top:14px; padding-top:14px; border-top:1px solid var(--line);">
       <div style="color:var(--olive);font-weight:bold;margin-bottom:8px;" id="welcomeNewAuth"></div>
-      <label>בחר סיסמה אישית לכניסות הבאות (לפחות 4 תווים):</label>
+      <label>בחר סיסמה: לפחות 6 תווים, אותיות באנגלית וספרות</label>
       <input type="password" id="newPassInput" placeholder="הזן סיסמה חדשה..." autocomplete="new-password">
       <label>אימות סיסמה:</label>
       <input type="password" id="confirmPassInput" placeholder="הזן שוב לאימות..." autocomplete="new-password" onkeydown="if(event.key==='Enter')saveNewPassword()">
@@ -1271,11 +1271,9 @@
       </div>
       <div class="card mk-pane hidden" id="admP-sec">
         <div class="mk-kv"><span>סיסמה</span><b id="admSecPass"></b></div>
-        <div class="mk-kv"><span>מצב</span><b id="admSecLock"></b></div>
         <div class="mk-kv"><span>מכשירים רשומים להתראות</span><b id="admSecDev">—</b></div>
         <button type="button" class="btn-action btn-danger" onclick="submitAdmResetPassword(this)">איפוס סיסמה</button>
         <div id="pStatus" class="status-box"></div>
-        <button type="button" class="btn-action btn-secondary hidden" id="admBtnUnlock" style="margin-top:8px;" onclick="admUnlock(this)">ביטול נעילה</button>
       </div>
     </div>
 
@@ -1768,7 +1766,7 @@
       seedBoot(res.boot);
       completeAuthentication(currentUser);
     } else if (!currentUser.hasPassword) {
-      document.getElementById("welcomeNewAuth").innerText = `שלום ${currentUser.name}, זו כניסתך הראשונה. אנא הגדר סיסמה:`;
+      document.getElementById("welcomeNewAuth").innerText = `שלום ${currentUser.name}, יש לבחור סיסמה חדשה`;
       document.getElementById("setPasswordBox").classList.remove("hidden");
       document.getElementById("newPassInput").focus();
     } else {
@@ -1781,7 +1779,7 @@
   async function saveNewPassword() {
     const p1 = document.getElementById("newPassInput").value.trim();
     const p2 = document.getElementById("confirmPassInput").value.trim();
-    if (p1.length < 4) { toast("הסיסמה חייבת להכיל לפחות 4 תווים", "err"); return; }
+    if (!/^[\x21-\x7e]{6,64}$/.test(p1) || !/[A-Za-z]/.test(p1) || !/[0-9]/.test(p1)) { showBox("loginStatus", "הסיסמה חייבת להכיל לפחות 6 תווים, עם אותיות באנגלית וספרות", false); return; }
     if (p1 !== p2) { toast("הסיסמאות אינן תואמות", "err"); return; }
     const btn = document.getElementById("btnSavePass");
     setBtnBusy(btn, true, "שומר סיסמה...");
@@ -1794,12 +1792,31 @@
     } else showBox("loginStatus", res.message || "שגיאה בשמירת הסיסמה", false);
   }
 
+  // הסיסמה נבדקת ישירות מול Firebase. לשרת שלנו עובר רק האישור
+  async function fbPasswordLogin(loginId, pass) {
+    const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 15000);
+    try {
+      const res = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=" + FB_CONFIG.apiKey, {
+        method: "POST", headers: { "Content-Type": "application/json" }, signal: ctrl.signal,
+        body: JSON.stringify({ email: loginId, password: pass, returnSecureToken: true })
+      });
+      const j = await res.json(), err = String((j.error || {}).message || "");
+      if (j.idToken) return { idToken: j.idToken };
+      if (err.indexOf("TOO_MANY_ATTEMPTS") === 0) return { message: "יותר מדי ניסיונות שגויים. נסה שוב בעוד כמה דקות." };
+      if (/^(INVALID_LOGIN_CREDENTIALS|INVALID_PASSWORD|EMAIL_NOT_FOUND)/.test(err)) return { message: "סיסמה שגויה, נסה שוב" };
+      return { message: "שירות הסיסמאות לא זמין כרגע. נסה שוב בעוד רגע." };
+    } catch (e) { return { message: "אין חיבור לאינטרנט. בדוק חיבור ונסה שוב." }; }
+    finally { clearTimeout(timer); }
+  }
+
   async function verifyExistingPassword() {
     const pass = document.getElementById("loginPassInput").value.trim();
     if (!pass) { toast("נא להזין סיסמה", "err"); return; }
     const btn = document.getElementById("btnVerifyPass");
     setBtnBusy(btn, true, "מאמת...");
-    const res = await apiCall({ action: "auth_verify_password", personalNumber: currentUser.personalNumber, password: pass });
+    hideBox("loginStatus");
+    const fb = await fbPasswordLogin(currentUser.loginId, pass);
+    const res = fb.idToken ? await apiCall({ action: "auth_verify_password", personalNumber: currentUser.personalNumber, idToken: fb.idToken }) : fb;
     setBtnBusy(btn, false);
     if (isOk(res) && res.authenticated && res.token) {
       authToken = res.token; currentUser = res.user;
@@ -5161,11 +5178,9 @@
     if (!isOk(res)) { toast(res.message || "שגיאה בטעינה", "err"); return; }
     admPeople = res.people; admRolesAll = res.roles; admFws = res.frameworks;
     const act = admPeople.filter(p => p.active);
-    const locked = admPeople.filter(p => p.locked).length;
     const pw = act.filter(p => p.needsPass);
     document.getElementById("admStats").innerHTML =
       `<button type="button" class="stat" onclick="admGo('people')"><div class="st-v">${act.length}</div><div class="st-k">פעילים</div><div class="st-s">מתוך ${admPeople.length}</div></button>` +
-      `<button type="button" class="stat ${locked ? "warn" : ""}" onclick="admStF='נעולים';admGo('people')"><div class="st-v">${locked}</div><div class="st-k">נעולים</div><div class="st-s">ניסיונות שגויים</div></button>` +
       `<button type="button" class="stat ${pw.some(p => !p.hasPass) ? "warn" : ""}" onclick="admStF='בלי סיסמה';admGo('people')"><div class="st-v">${pw.length}</div><div class="st-k">עם הרשאה</div><div class="st-s">${pw.filter(p => !p.hasPass).length} בלי סיסמה</div></button>`;
     ["aFw", "admFFw"].forEach(id => { document.getElementById(id).innerHTML = admFws.map(fw => `<option value="${escapeHtml(fw)}">${escapeHtml(fw)}</option>`).join(""); });
     document.getElementById("aRole").innerHTML = admRolesAll.map(r => `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`).join("");
@@ -5202,10 +5217,10 @@
     if (!admPeople) { body.className = "loading-msg"; body.textContent = "טוען..."; return; }
     body.className = "";
     admChips("admFwChips", ["הכל"].concat(admFws), admFwF, v => admFwF = v);
-    admChips("admStChips", ["פעילים", "לא פעילים", "נעולים", "בלי סיסמה", "הכל"], admStF, v => admStF = v);
+    admChips("admStChips", ["פעילים", "לא פעילים", "בלי סיסמה", "הכל"], admStF, v => admStF = v);
     const q = document.getElementById("admQ").value.trim();
     const list = admPeople.filter(p => (admFwF === "הכל" || p.fw === admFwF) &&
-      (admStF === "הכל" || (admStF === "פעילים" && p.active) || (admStF === "לא פעילים" && !p.active) || (admStF === "נעולים" && p.locked) || (admStF === "בלי סיסמה" && p.needsPass && !p.hasPass)) &&
+      (admStF === "הכל" || (admStF === "פעילים" && p.active) || (admStF === "לא פעילים" && !p.active) || (admStF === "בלי סיסמה" && p.needsPass && !p.hasPass)) &&
       (!q || p.name.includes(q) || p.pn.includes(q)));
     let h = "";
     admFws.concat(["אחר"]).forEach(fw => {
@@ -5214,7 +5229,7 @@
       h += `<div class="mk-group"><span>${escapeHtml(fw)}</span><span>${g.length}</span></div>` + g.map(p => `<button type="button" class="mk-row${p.active ? "" : " off"}" data-pn="${escapeHtml(p.pn)}" onclick="admOpenSoldier(this.dataset.pn)">
         <span class="mk-avatar">${escapeHtml(admInitials(p.name))}</span>
         <span><span class="nm">${escapeHtml(p.name)}</span><br><span class="sub">${p.active ? "" : "לא פעיל · "}${p.needsPass && !p.hasPass ? "בלי סיסמה · " : ""}מ"א ${escapeHtml(p.pn)}</span></span>
-        <span class="end">${admRoleChips(p)}${p.locked ? ' <span class="chip bad">נעול</span>' : ""}</span><span class="chev">‹</span></button>`).join("");
+        <span class="end">${admRoleChips(p)}</span><span class="chev">‹</span></button>`).join("");
     });
     body.innerHTML = h || '<div class="item-box" style="text-align:center;">לא נמצאו חיילים</div>';
   }
@@ -5246,10 +5261,8 @@
     document.getElementById("admSAv").textContent = admInitials(p.name);
     document.getElementById("admSName").textContent = p.name;
     document.getElementById("admSMeta").textContent = `${p.fw} · מ"א ${p.pn}`;
-    document.getElementById("admSChips").innerHTML = (p.active ? '<span class="chip ok">פעיל</span> ' : '<span class="chip mute">לא פעיל</span> ') + admRoleChips(p) + (p.locked ? ' <span class="chip bad">נעול</span>' : "");
+    document.getElementById("admSChips").innerHTML = (p.active ? '<span class="chip ok">פעיל</span> ' : '<span class="chip mute">לא פעיל</span> ') + admRoleChips(p);
     document.getElementById("admSecPass").textContent = !p.needsPass ? "לא נדרשת" : p.hasPass ? "מוגדרת" : "טרם הוגדרה";
-    document.getElementById("admSecLock").innerHTML = p.locked ? '<span class="chip bad">נעול</span>' : '<span class="chip ok">תקין</span>';
-    document.getElementById("admBtnUnlock").classList.toggle("hidden", !p.locked);
   }
 
   async function admOpenSoldier(pn) {
@@ -5347,14 +5360,6 @@
     };
     if (!act && p.active) confirmModal("העברה ללא פעיל", `להגדיר את ${p.name} כלא פעיל?\nהוא לא יופיע בנוכחות ובשבצ"ק ולא יוכל להיכנס.`, "כן, לא פעיל", run);
     else run();
-  }
-
-  async function admUnlock(btn) {
-    setBtnBusy(btn, true, "...");
-    const res = await apiCall({ action: "admin_unlock", personalNumber: admCur.pn });
-    setBtnBusy(btn, false);
-    toast(res.message, isOk(res) ? "ok" : "err");
-    if (isOk(res)) await admLoadPeople();
   }
 
   function admOpenAdd() {
