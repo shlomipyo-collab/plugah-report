@@ -690,9 +690,23 @@
   <!-- תכני חובה -->
   <div id="screenMandatory" class="narrow-wrap hidden">
     <div id="mcHome" class="card">
-      <h2>תכני חובה</h2>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;"><h2 style="margin:0;">תכני חובה</h2><button type="button" id="mcGapBtn" class="btn-mini home hidden" onclick="openMcGaps()">פערים</button></div>
       <div id="mcScope" class="mc-muted"></div>
       <div id="mcTiles" class="mc-tiles"><div class="loading-msg">טוען...</div></div>
+    </div>
+    <div id="mcGaps" class="card hidden">
+      <div class="mc-head"><button type="button" class="btn-mini" onclick="mcBack()">→ חזרה</button><h2 style="margin:0;">פערים</h2></div>
+      <div class="btn-tab-container" style="margin:8px 0;">
+        <div id="mcGapNo" class="btn-tab active" onclick="mcGapMode(false)">מי לא עבר</div>
+        <div id="mcGapYes" class="btn-tab" onclick="mcGapMode(true)">מי עבר</div>
+      </div>
+      <div class="mc-muted">בוחרים תוכן, אפשר כמה:</div>
+      <div id="mcGapChips" class="mc-chips" style="flex-wrap:wrap;overflow:visible;"></div>
+      <textarea id="mcGapText" rows="14" style="margin-top:10px;" readonly></textarea>
+      <div class="btn-row">
+        <button type="button" id="mcGapWa" class="btn-action btn-wa" onclick="mcGapSend()">וואטסאפ</button>
+        <button type="button" id="mcGapCopy" class="btn-action btn-primary" onclick="copyTextArea('mcGapText')">העתק</button>
+      </div>
     </div>
     <div id="mcDetail" class="card hidden">
       <div class="mc-head"><button type="button" class="btn-mini" onclick="mcBack()">→ חזרה</button><h2 id="mcTitle" style="margin:0;"></h2></div>
@@ -1817,6 +1831,8 @@
   async function loadMandatory() {
     document.getElementById("mcHome").classList.remove("hidden");
     document.getElementById("mcDetail").classList.add("hidden");
+    document.getElementById("mcGaps").classList.add("hidden");
+    document.getElementById("mcGapBtn").classList.toggle("hidden", !mcAll());
     await apiSWR({ action: "mandatory_get" }, renderMandatoryHome, { fresh: true });
   }
 
@@ -1853,6 +1869,62 @@
   }
 
   function mcBack() { loadMandatory(); window.scrollTo(0, 0); }
+
+  // פערים (פיקוד עליון ושלומי): הודעה מוכנה לוואטסאפ - מי עבר / לא עבר כל תוכן
+  let mcGap = { done: false, sel: [], data: {} };
+  function openMcGaps() {
+    if (!mcAll() || !(mcState.names || []).length) return;
+    mcGap = { done: false, sel: [mcState.names[0]], data: {} };
+    document.getElementById("mcHome").classList.add("hidden");
+    document.getElementById("mcGaps").classList.remove("hidden");
+    window.scrollTo(0, 0);
+    mcGapRender();
+  }
+  function mcGapMode(done) { mcGap.done = done; mcGapRender(); }
+  function mcGapToggle(i) {
+    const n = mcState.names[i];
+    mcGap.sel = mcGap.sel.includes(n) ? mcGap.sel.filter(x => x !== n) : mcGap.sel.concat(n);
+    mcGapRender();
+  }
+  async function mcGapRender() {
+    const g = mcGap, box = document.getElementById("mcGapText");
+    const ready = on => ["mcGapWa", "mcGapCopy"].forEach(id => { document.getElementById(id).disabled = !on; });
+    document.getElementById("mcGapNo").classList.toggle("active", !g.done);
+    document.getElementById("mcGapYes").classList.toggle("active", g.done);
+    document.getElementById("mcGapChips").innerHTML = mcState.names.map((n, i) => `<button type="button" class="${g.sel.includes(n) ? "on" : ""}" onclick="mcGapToggle(${i})">${escapeHtml(n)}</button>`).join("");
+    ready(false);
+    if (!g.sel.length) { box.value = "לא נבחר תוכן"; return; }
+    const need = g.sel.filter(n => !g.data[n]);
+    if (need.length) {
+      box.value = "טוען...";
+      const got = await Promise.all(need.map(n => apiCall({ action: "mandatory_get", content: n })));
+      if (g !== mcGap) return;
+      const bad = got.find(x => !isOk(x));
+      got.forEach((x, i) => { if (isOk(x)) g.data[need[i]] = x.soldiers || []; });
+      if (bad) { box.value = bad.message || "שגיאה בטעינה"; return; }
+      if (!g.sel.length || g.sel.some(n => !g.data[n])) return; // הבחירה השתנתה בזמן הטעינה - הטעינה האחרונה תצייר
+    }
+    box.value = mcState.names.filter(n => g.sel.includes(n)).map(n => mcGapMsg(n, g.data[n], g.done)).join("\n\n");
+    ready(true);
+  }
+  function mcGapMsg(name, soldiers, done) {
+    const list = soldiers.filter(s => Boolean(s.doneAt) === done);
+    let msg = `${done ? "✅" : "❌"} *${name} - ${done ? "עברו" : "לא עברו"}*\n${list.length} מתוך ${soldiers.length} (${todayEurLocal().slice(0, 5)})`;
+    if (!list.length) return msg + "\n" + (done ? "אף אחד עוד לא סומן" : "כולם עברו");
+    Array.from(new Set(list.map(s => s.fw))).forEach(fw => {
+      const f = list.filter(s => s.fw === fw);
+      msg += `\n\n*${fw} (${f.length})*\n` + f.map(s => "• " + s.name).join("\n");
+    });
+    return msg;
+  }
+  // הודעה ארוכה מדי לקישור: מעתיקים ופותחים את וואטסאפ להדבקה
+  function mcGapSend() {
+    const txt = document.getElementById("mcGapText").value;
+    if (encodeURIComponent(txt).length < 12000) { openWaText("mcGapText"); return; }
+    copyTextArea("mcGapText");
+    window.open("https://api.whatsapp.com/send?text=", "_blank");
+    toast("ההודעה ארוכה. היא הועתקה - הדבק אותה בוואטסאפ", "ok");
+  }
 
   function mcRender() {
     const all = mcState.scope === "ALL";
