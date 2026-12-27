@@ -709,7 +709,7 @@
       </div>
     </div>
     <div id="mcDetail" class="card hidden">
-      <div class="mc-head"><button type="button" class="btn-mini" onclick="mcBack()">→ חזרה</button><h2 id="mcTitle" style="margin:0;"></h2></div>
+      <div class="mc-head"><button type="button" class="btn-mini" onclick="mcBack()">→ חזרה</button><h2 id="mcTitle" style="margin:0;"></h2><span id="mcSave" class="mc-muted" style="margin-inline-start:auto;"></span></div>
       <div id="mcBar" class="mc-bar"><i></i></div>
       <div id="mcFwChips" class="mc-chips"></div>
       <input type="search" id="mcSearch" placeholder="חיפוש חייל" oninput="mcRender()">
@@ -1550,7 +1550,19 @@
     document.getElementById("netBar").classList.toggle("active", pendingRequests > 0);
   }
 
-  async function apiCall(payload, timeoutMs) {
+  // ניסיון חוזר שקט: כשהשרת עמוס (השמירה עוד לא התחילה, בטוח לנסות שוב), או כשקריאת נתונים נכשלה מהר
+  const RETRY_READS = /^(get_|home_status|radio_status|mandatory_get|reserve_plan_get|lionet_status|shavzakon_init|shavzakon_list|shavzak_get_)/;
+  async function apiCall(payload, timeoutMs, opts) {
+    for (let i = 0; ; i++) {
+      const t0 = Date.now();
+      const res = await apiCallOnce(payload, timeoutMs, opts);
+      const busy = Boolean(res && (res.busy || String(res.message || "").indexOf("המערכת עמוסה") === 0));
+      const softFail = Boolean(res && res.network && Date.now() - t0 < 15000 && RETRY_READS.test(payload.action) && navigator.onLine !== false);
+      if (!(busy && i < 2) && !(softFail && i < 1)) return res;
+      await new Promise(ok => setTimeout(ok, 800 + Math.random() * 1700));
+    }
+  }
+  async function apiCallOnce(payload, timeoutMs, opts) {
     const body = Object.assign({}, payload, { token: authToken });
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs || 45000);
@@ -1560,6 +1572,7 @@
         method: "POST",
         headers: { "Content-Type": "text/plain;charset=utf-8" },
         body: JSON.stringify(body),
+        keepalive: Boolean(opts && opts.keepalive),
         signal: ctrl.signal
       });
       const json = await res.json();
@@ -1583,14 +1596,15 @@
   // ==========================================
   // מטמון מסכים: מציגים מיד את הנתונים האחרונים, ומרעננים ברקע
   // ==========================================
-  const SWR_PERSIST = ["home_status", "get_soldier_shavzak", "radio_status"]; // נשמרים גם בין כניסות
+  const SWR_PERSIST = ["home_status", "get_soldier_shavzak", "radio_status", "mandatory_get"]; // נשמרים גם בין כניסות
+  const swrPersist = p => SWR_PERSIST.includes(p.action) && Object.keys(p).length === 1; // בלי רשימות שמיות של תוכן בודד
   const SWR_MAX_AGE = 3 * 24 * 3600 * 1000;
   const swrMem = {};
   function swrKey(p) { return (currentUser ? currentUser.personalNumber : "") + "|" + JSON.stringify(p); }
   function swrGet(p) {
     const k = swrKey(p);
     if (swrMem[k]) return swrMem[k];
-    if (SWR_PERSIST.includes(p.action)) {
+    if (swrPersist(p)) {
       try { const v = JSON.parse(localStorage.getItem("swr:" + k) || "null"); if (v && Date.now() - v.at < SWR_MAX_AGE) return (swrMem[k] = v); } catch (e) {}
     }
     return null;
@@ -1598,7 +1612,7 @@
   function swrSet(p, res) {
     const k = swrKey(p), v = { at: Date.now(), res };
     swrMem[k] = v;
-    if (SWR_PERSIST.includes(p.action)) { try { localStorage.setItem("swr:" + k, JSON.stringify(v)); } catch (e) {} }
+    if (swrPersist(p)) { try { localStorage.setItem("swr:" + k, JSON.stringify(v)); } catch (e) {} }
   }
   function swrClear() {
     Object.keys(swrMem).forEach(k => delete swrMem[k]);
@@ -1638,6 +1652,7 @@
       apiSWR({ action: "radio_status" });
       if (isPlainSoldier()) apiSWR({ action: "home_status" });
       else apiSWR({ action: "get_soldier_shavzak" });
+      if (canMandatory() && currentScreen !== "mandatory") apiSWR({ action: "mandatory_get" });
     }, 1200);
   }
 
@@ -1833,7 +1848,10 @@
     document.getElementById("mcDetail").classList.add("hidden");
     document.getElementById("mcGaps").classList.add("hidden");
     document.getElementById("mcGapBtn").classList.toggle("hidden", !mcAll());
-    await apiSWR({ action: "mandatory_get" }, renderMandatoryHome, { fresh: true });
+    const c = swrGet({ action: "mandatory_get" });
+    if (c) renderMandatoryHome(c.res);
+    if (mcQ.size || mcSending) await mcFlush(); // קודם שומרים סימונים שממתינים, כדי שהמספרים יהיו נכונים
+    await apiSWR({ action: "mandatory_get" }, renderMandatoryHome);
   }
 
   function renderMandatoryHome(res) {
@@ -1861,11 +1879,20 @@
     document.getElementById("mcPend").innerHTML = '<div class="loading-msg">טוען...</div>';
     document.getElementById("mcDone").innerHTML = "";
     window.scrollTo(0, 0);
-    const res = await apiCall({ action: "mandatory_get", content: name });
-    if (!isOk(res)) { document.getElementById("mcPend").innerHTML = `<div class="status-box status-err" style="display:block">${escapeHtml(res.message || "שגיאה")}</div>`; return; }
-    mcState.soldiers = res.soldiers || [];
-    mcState.scope = res.scope;
-    mcRender();
+    mcSaveNote();
+    await mcLoadContent(name, false);
+  }
+  async function mcLoadContent(name, fresh) {
+    const t0 = Date.now();
+    await apiSWR({ action: "mandatory_get", content: name }, (res, fromCache) => {
+      if (mcState.content !== name) return;
+      if (!fromCache && isOk(res) && mcSavedAt >= t0) { mcLoadContent(name, true); return; } // נשמר סימון בזמן הטעינה - מביאים שוב
+      if (!isOk(res)) { document.getElementById("mcPend").innerHTML = `<div class="status-box status-err" style="display:block">${escapeHtml(res.message || "שגיאה")}</div>`; return; }
+      // עותק, עם הסימונים שעוד בדרך לשרת
+      mcState.soldiers = (res.soldiers || []).map(s => { const q = mcPending(name, s.pn); return Object.assign({}, s, q === undefined ? {} : { doneAt: q ? (s.doneAt || todayEurLocal()) : "" }); });
+      mcState.scope = res.scope;
+      mcRender();
+    }, { fresh });
   }
 
   function mcBack() { loadMandatory(); window.scrollTo(0, 0); }
@@ -1897,6 +1924,7 @@
     const need = g.sel.filter(n => !g.data[n]);
     if (need.length) {
       box.value = "טוען...";
+      if (mcQ.size || mcSending) await mcFlush();
       const got = await Promise.all(need.map(n => apiCall({ action: "mandatory_get", content: n })));
       if (g !== mcGap) return;
       const bad = got.find(x => !isOk(x));
@@ -1947,17 +1975,83 @@
     document.querySelector("#mcBar i").style.width = (tot ? Math.round(dn / tot * 100) : 0) + "%";
   }
 
-  async function mcMark(pn, done) {
+  // סימונים נאספים ונשלחים יחד: כמה לחיצות רצופות = שמירה אחת בשרת
+  const mcQ = new Map();      // ממתינים: "תוכן|מ"א" -> { content, pn, done, prev }
+  let mcSending = null;       // השליחה שמתבצעת עכשיו
+  let mcInFlight = new Map();
+  let mcTimer = null, mcFirstAt = 0, mcSavedAt = 0;
+  const mcKey = (content, pn) => content + "|" + pn;
+  function mcPending(content, pn) { const e = mcQ.get(mcKey(content, pn)) || mcInFlight.get(mcKey(content, pn)); return e ? e.done : undefined; }
+  function mcSaveNote(txt) { document.getElementById("mcSave").textContent = txt !== undefined ? txt : (mcQ.size || mcSending ? "שומר..." : ""); }
+
+  function mcMark(pn, done) {
     const s = mcState.soldiers.find(x => x.pn === pn);
     if (!s) return;
-    const prev = s.doneAt;
+    const k = mcKey(mcState.content, pn), old = mcQ.get(k);
+    mcQ.set(k, { content: mcState.content, pn, done, prev: old ? old.prev : s.doneAt });
     s.doneAt = done ? todayEurLocal() : "";
     mcRender();
-    const r = await apiCall({ action: "mandatory_mark", content: mcState.content, pn, done });
-    if (!isOk(r)) { s.doneAt = prev; mcRender(); toast(r.message || "שגיאה בשמירה", "err"); return; }
-    s.doneAt = r.doneAt || "";
-    mcRender();
+    mcSaveNote();
+    if (!mcFirstAt) mcFirstAt = Date.now();
+    clearTimeout(mcTimer);
+    mcTimer = setTimeout(mcFlush, Math.max(0, Math.min(1000, mcFirstAt + 4000 - Date.now())));
   }
+
+  function mcFlush(keepalive) {
+    clearTimeout(mcTimer);
+    if (keepalive !== true && mcSending) return mcSending.then(() => (mcQ.size ? mcFlush() : undefined));
+    if (!mcQ.size) return Promise.resolve();
+    const batch = Array.from(mcQ.values());
+    mcQ.clear(); mcFirstAt = 0;
+    batch.forEach(e => mcInFlight.set(mcKey(e.content, e.pn), e));
+    const p = mcSend(batch, keepalive === true).finally(() => {
+      batch.forEach(e => { if (mcInFlight.get(mcKey(e.content, e.pn)) === e) mcInFlight.delete(mcKey(e.content, e.pn)); });
+      if (mcSending === p) mcSending = null;
+      mcSaveNote(mcQ.size || mcSending ? undefined : batch.some(e => e.failed) ? "" : "נשמר ✓");
+    });
+    mcSending = p;
+    mcSaveNote();
+    return p;
+  }
+
+  async function mcSend(batch, keepalive) {
+    const groups = {};
+    batch.forEach(e => { const g = e.content + "|" + e.done; (groups[g] = groups[g] || []).push(e); });
+    for (const list of Object.values(groups)) {
+      const send = es => apiCall({ action: "mandatory_mark", content: es[0].content, pns: es.map(e => e.pn), done: es[0].done }, 90000, { keepalive });
+      let r = await send(list);
+      if (r.network) r = await send(list); // סימון חוזר לא מזיק
+      if (isOk(r)) { mcCachePatch(list); continue; }
+      // חייל אחד שלא תקין לא יפיל את השאר
+      const bad = [];
+      if (list.length > 1 && !r.network && !r.busy && r.status !== "auth_required") { for (const e of list) { const one = await send([e]); if (!isOk(one)) { bad.push(e); r = one; } } }
+      else bad.push(...list);
+      mcCachePatch(list.filter(e => !bad.includes(e)));
+      if (!bad.length) continue;
+      bad.forEach(e => {
+        e.failed = true;
+        if (mcQ.has(mcKey(e.content, e.pn))) return; // כבר סומן מחדש
+        const s = mcState.content === e.content && mcState.soldiers.find(x => x.pn === e.pn);
+        if (s) s.doneAt = e.prev;
+      });
+      if (!document.getElementById("mcDetail").classList.contains("hidden")) mcRender();
+      toast(`${bad.length === 1 ? "סימון אחד לא נשמר" : bad.length + " סימונים לא נשמרו"}: ${r.message || "שגיאה"}`, "err");
+    }
+  }
+  // אחרי שמירה: מעדכנים גם את הנתונים השמורים בטלפון, כדי שהתצוגה המיידית תהיה נכונה
+  function mcCachePatch(list) {
+    if (!list.length) return;
+    mcSavedAt = Date.now();
+    const c = swrGet({ action: "mandatory_get", content: list[0].content }), h = swrGet({ action: "mandatory_get" });
+    if (c) list.forEach(e => { const s = (c.res.soldiers || []).find(x => x.pn === e.pn); if (s) s.doneAt = e.done ? todayEurLocal() : ""; });
+    if (h) {
+      const t = (h.res.contents || []).find(x => x.name === list[0].content);
+      if (t) list.forEach(e => { if (Boolean(e.prev) !== e.done) t.done += e.done ? 1 : -1; });
+      swrSet({ action: "mandatory_get" }, h.res);
+    }
+  }
+  // יוצאים מהאפליקציה: שולחים מיד את מה שממתין
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && mcQ.size) mcFlush(true); });
 
   function hideAllScreens() {
     ["screenLogin", "screenHub", "screenHome", "screenPush", "screenShavzakView", "screenSignatures", "screenAttendance",
@@ -2454,7 +2548,9 @@
     renderPushPrompts();
   }
 
-  function logoutUser(silent) {
+  async function logoutUser(silent) {
+    if (!silent && (mcQ.size || mcSending)) await mcFlush();
+    mcQ.clear(); clearTimeout(mcTimer);
     { const pt = lsGet("pushToken"); if (authToken && pt) { apiCall({ action: "push_unregister", fcmToken: pt }); lsSet("pushRegFor", ""); } }
     if (authToken && !silent) apiCall({ action: "logout" });
     currentUser = null; authToken = null; shvState = null; sharedDB = null; soldierGearData = null; mafLoadedSoldier = null;
