@@ -934,6 +934,11 @@
         <label class="photo-pick" for="radioPhotoSign"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span id="radioPhotoSignLbl">צלם את המכשיר</span></label>
         <input type="file" id="radioPhotoSign" class="photo-input" accept="image/*" capture="environment" onchange="onRadioPhoto(this, 'sign')">
         <img id="radioPhotoSignPrev" class="radio-photo-prev hidden" alt="תצוגה מקדימה">
+        <div id="radioForBox" class="hidden">
+          <label>4. על מי חותמים:</label>
+          <input type="text" id="radioForSearch" placeholder="חיפוש שם..." oninput="filterSelectOptions('radioForSoldier', this.value)">
+          <select id="radioForSoldier"></select>
+        </div>
         <button type="button" id="btnRadioSign" class="btn-action btn-success" onclick="submitRadioSign(false)">חתום על הקשר</button>
       </div>
 
@@ -4344,7 +4349,7 @@
     radioReturnMode = null;
     ["sign", "return"].forEach(k => resetRadioPhoto(k));
     ["radioMissionOther", "radioNextMissionOther"].forEach(id => { const el = document.getElementById(id); el.value = ""; el.classList.add("hidden"); });
-    ["radioMission", "radioNextMission"].forEach(id => { const el = document.getElementById(id); if (el) el.value = ""; });
+    ["radioMission", "radioNextMission", "radioForSoldier", "radioForSearch"].forEach(id => { const el = document.getElementById(id); if (el) el.value = ""; });
     if (keepStatus || !swrGet({ action: "radio_status" })) document.getElementById("radioGrid").innerHTML = '<div class="loading-msg" style="grid-column:1/-1;">טוען...</div>';
     await apiSWR({ action: "radio_status" }, res => { if (currentScreen === "radio") applyRadioData(res); }, { fresh: Boolean(keepStatus) });
   }
@@ -4362,6 +4367,13 @@
       el.style.color = res.photoRequired ? "var(--signal)" : "var(--ink-muted)";
     });
     fillSelect("radioNextSoldier", sortSoldiersByFw(res.soldiers).map(s => ({ value: s.key, label: `${s.name} (${s.framework})` })), "-- בחר חייל --");
+    document.getElementById("radioForBox").classList.toggle("hidden", !res.canSignOthers); // משק"ש מחתים כל חייל
+    if (res.canSignOthers) {
+      const f = document.getElementById("radioForSoldier"), was = f.value;
+      fillSelect("radioForSoldier", sortSoldiersByFw(res.soldiers).map(s => ({ value: s.key, label: `${s.name} (${s.framework})` })), "עליי");
+      renderSelectOptions("radioForSoldier", document.getElementById("radioForSearch").value);
+      f.value = was; if (f.selectedIndex < 0) f.value = "";
+    }
     renderRadioScreen();
   }
 
@@ -4473,14 +4485,17 @@
     if (!mission) { toast("בחר משימה", "err"); return; }
     if (mission === "אחר" && !note) { toast("פרט את המשימה", "err"); return; }
     if (radioData.photoRequired && !radioPhotos.sign) { toast("המשק\"ש ביקש לצלם את המכשיר", "err"); return; }
+    const forSel = document.getElementById("radioForSoldier"), forKey = radioData.canSignOthers ? forSel.value : "";
+    if (radioData.canSignOthers && !forKey && document.getElementById("radioForSearch").value.trim()) { toast("בחר את החייל מהרשימה", "err"); return; }
+    const forName = forKey ? forKey.split("|").slice(1).join("|") : "";
     const btn = document.getElementById("btnRadioSign");
     setBtnBusy(btn, true, radioPhotos.sign ? "שולח (כולל תמונה)..." : "חותם...");
-    const res = await apiCall({ action: "radio_sign", device: radioPicked, mission, missionNote: note, photo: radioPhotos.sign, force: Boolean(force) }, 90000);
+    const res = await apiCall({ action: "radio_sign", device: radioPicked, mission, missionNote: note, photo: radioPhotos.sign, force: Boolean(force), forKey: forKey || undefined }, 90000);
     setBtnBusy(btn, false);
     if (res.status === "conflict") {
       const h = res.holder;
       openCustomModal("", `קשר ${res.device} רשום על מישהו אחר`,
-        `המכשיר רשום כרגע על ${h.name} (${h.framework})\nמשימה: ${h.mission || "-"}\nמאז: ${fmtTime(h.since)}\n\nאם המכשיר נמצא אצלך עכשיו - לחץ "מאשר בכל זאת" והוא יועבר אליך אוטומטית.`,
+        `המכשיר רשום כרגע על ${h.name} (${h.framework})\nמשימה: ${h.mission || "-"}\nמאז: ${fmtTime(h.since)}\n\nאם המכשיר נמצא עכשיו אצל${forName ? " " + forName : "ך"} - לחץ "מאשר בכל זאת" והוא יועבר אוטומטית.`,
         "מאשר בכל זאת", () => submitRadioSign(true),
         "ביטול", () => { radioPicked = null; document.getElementById("radioMission").value = ""; resetRadioPhoto("sign"); renderRadioScreen(); toast("בוטל - אפשר להתחיל מחדש"); });
       return;
@@ -5188,14 +5203,15 @@
     apiCall({ action: "get_attendance_soldiers" }).then(r => { attendanceSoldiers = isOk(r) ? (r.soldiers || []) : []; });
   }
 
+  const admQa = p => /^QA(\s|$)/i.test(p.name || "");
   async function admLoadPeople() {
     const res = await apiCall({ action: "admin_people" });
     if (!isOk(res)) { toast(res.message || "שגיאה בטעינה", "err"); return; }
     admPeople = res.people; admRolesAll = res.roles; admFws = res.frameworks;
-    const act = admPeople.filter(p => p.active);
+    const real = admPeople.filter(p => !admQa(p)), act = real.filter(p => p.active); // משתמשי QA לא נספרים
     const pw = act.filter(p => p.needsPass);
     document.getElementById("admStats").innerHTML =
-      `<button type="button" class="stat" onclick="admGo('people')"><div class="st-v">${act.length}</div><div class="st-k">פעילים</div><div class="st-s">מתוך ${admPeople.length}</div></button>` +
+      `<button type="button" class="stat" onclick="admGo('people')"><div class="st-v">${act.length}</div><div class="st-k">פעילים</div><div class="st-s">מתוך ${real.length}</div></button>` +
       `<button type="button" class="stat ${pw.some(p => !p.hasPass) ? "warn" : ""}" onclick="admStF='בלי סיסמה';admGo('people')"><div class="st-v">${pw.length}</div><div class="st-k">עם הרשאה</div><div class="st-s">${pw.filter(p => !p.hasPass).length} בלי סיסמה</div></button>`;
     ["aFw", "admFFw"].forEach(id => { document.getElementById(id).innerHTML = admFws.map(fw => `<option value="${escapeHtml(fw)}">${escapeHtml(fw)}</option>`).join(""); });
     document.getElementById("aRole").innerHTML = admRolesAll.map(r => `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`).join("");
@@ -5241,7 +5257,7 @@
     admFws.concat(["אחר"]).forEach(fw => {
       const g = list.filter(p => fw === "אחר" ? !admFws.includes(p.fw) : p.fw === fw);
       if (!g.length) return;
-      h += `<div class="mk-group"><span>${escapeHtml(fw)}</span><span>${g.length}</span></div>` + g.map(p => `<button type="button" class="mk-row${p.active ? "" : " off"}" data-pn="${escapeHtml(p.pn)}" onclick="admOpenSoldier(this.dataset.pn)">
+      h += `<div class="mk-group"><span>${escapeHtml(fw)}</span><span>${g.filter(p => !admQa(p)).length}</span></div>` + g.map(p => `<button type="button" class="mk-row${p.active ? "" : " off"}" data-pn="${escapeHtml(p.pn)}" onclick="admOpenSoldier(this.dataset.pn)">
         <span class="mk-avatar">${escapeHtml(admInitials(p.name))}</span>
         <span><span class="nm">${escapeHtml(p.name)}</span><br><span class="sub">${p.active ? "" : "לא פעיל · "}${p.needsPass && !p.hasPass ? "בלי סיסמה · " : ""}מ"א ${escapeHtml(p.pn)}</span></span>
         <span class="end">${admRoleChips(p)}</span><span class="chev">‹</span></button>`).join("");
@@ -5268,7 +5284,7 @@
       const ppl = admPeople.filter(p => p.active && p.roles.includes(r));
       return `<div class="mk-rolegrp"><h3><span>${escapeHtml(r)}</span><span class="chip mute">${ppl.length}</span></h3><div class="mk-sub">${escapeHtml(ADM_ROLE_DESC[r] || "")}</div>
         ${ppl.map(p => `<button type="button" class="mk-namechip" data-pn="${escapeHtml(p.pn)}" onclick="admOpenSoldier(this.dataset.pn)">${escapeHtml(p.name)} <span class="mk-sub">${escapeHtml(p.fw)}</span></button>`).join("") || '<div class="mk-sub" style="margin-top:6px;">אף אחד</div>'}</div>`;
-    }).join("") + `<div class="mk-sub" style="text-align:center;margin:8px;">כל השאר: חייל (${admPeople.filter(p => p.active && p.roles.length === 1 && p.roles[0] === "חייל").length})</div>`;
+    }).join("") + `<div class="mk-sub" style="text-align:center;margin:8px;">כל השאר: חייל (${admPeople.filter(p => p.active && !admQa(p) && p.roles.length === 1 && p.roles[0] === "חייל").length})</div>`;
   }
 
   function admFillHead() {
