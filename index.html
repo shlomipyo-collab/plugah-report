@@ -690,7 +690,8 @@
   <!-- תכני חובה -->
   <div id="screenMandatory" class="narrow-wrap hidden">
     <div id="mcHome" class="card">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;"><h2 style="margin:0;">תכני חובה</h2><button type="button" id="mcGapBtn" class="btn-mini home hidden" onclick="openMcGaps()">פערים</button></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;"><h2 style="margin:0;">תכני חובה</h2><span style="display:flex;gap:6px;"><button type="button" id="mcXlBtn" class="btn-mini home hidden" onclick="mcUpdateSheet(this)">עדכון אקסל</button><button type="button" id="mcGapBtn" class="btn-mini home hidden" onclick="openMcGaps()">פערים</button></span></div>
+      <div id="mcXlBox" class="status-box"></div>
       <div id="mcScope" class="mc-muted"></div>
       <div id="mcTiles" class="mc-tiles"><div class="loading-msg">טוען...</div></div>
     </div>
@@ -1864,7 +1865,7 @@
     document.getElementById("mcHome").classList.remove("hidden");
     document.getElementById("mcDetail").classList.add("hidden");
     document.getElementById("mcGaps").classList.add("hidden");
-    document.getElementById("mcGapBtn").classList.toggle("hidden", !mcAll());
+    ["mcGapBtn", "mcXlBtn"].forEach(id => document.getElementById(id).classList.toggle("hidden", !mcAll()));
     const c = swrGet({ action: "mandatory_get" });
     if (c) renderMandatoryHome(c.res);
     if (mcQ.size || mcSending) await mcFlush(); // קודם שומרים סימונים שממתינים, כדי שהמספרים יהיו נכונים
@@ -1913,6 +1914,20 @@
   }
 
   function mcBack() { loadMandatory(); window.scrollTo(0, 0); }
+
+  // מעקב תחנות (פיקוד עליון ושלומי): מעדכן את הגיליון המשותף בדרייב
+  async function mcUpdateSheet(btn) {
+    hideBox("mcXlBox");
+    setBtnBusy(btn, true, "מעדכן...");
+    if (mcQ.size || mcSending) await mcFlush();
+    const r = await apiCall({ action: "stations_update" }, 90000);
+    setBtnBusy(btn, false);
+    showBox("mcXlBox", r.message || "שגיאה בעדכון", isOk(r));
+    if (!isOk(r) || !/^https:\/\/docs\.google\.com\//.test(r.url || "")) return;
+    const a = document.createElement("a");
+    a.href = r.url; a.target = "_blank"; a.rel = "noopener"; a.textContent = "פתיחה"; a.style.color = "inherit";
+    document.getElementById("mcXlBox").append(` (${r.at}) · `, a);
+  }
 
   // פערים (פיקוד עליון ושלומי): הודעה מוכנה לוואטסאפ - מי עבר / לא עבר כל תוכן
   let mcGap = { done: false, sel: [], data: {} };
