@@ -740,10 +740,11 @@
       <input type="text" id="attReporterName">
       <div id="attDayState" class="status-box"></div>
       <div id="attBulkWrap" class="att-bulk hidden">
-        <button type="button" class="btn-mini" id="btnAttRestore" onclick="restoreYesterdayAttendance(this)">מלא לפי יום קודם</button>
-        <button type="button" class="btn-mini" onclick="setAllAttendance(true)">סמן את כולם נוכחים</button>
+        <button type="button" class="btn-mini" id="btnAttRestore" onclick="restoreYesterdayAttendance(this)">דווח כמו ביום הקודם</button>
+        <button type="button" class="btn-mini" id="btnAttAll" onclick="reportAllPresent()">דווח את כולם נוכחים</button>
       </div>
       <div id="attCounter" style="font-size:0.85rem;color:var(--olive);"></div>
+      <div id="attCompanyWrap" class="att-bulk hidden" style="margin:12px 0 0;"><button type="button" class="btn-mini" id="btnAttCompany" onclick="reportCompanyLikePrev(this)">דווח את כל הפלוגה כמו ביום הקודם</button></div>
     </div>
     <div id="attSoldiersContainer"></div>
     <div id="attStatusBox" class="status-box"></div>
@@ -1561,7 +1562,7 @@
   }
 
   // ניסיון חוזר שקט: כשהשרת עמוס (השמירה עוד לא התחילה, בטוח לנסות שוב), או כשקריאת נתונים נכשלה מהר
-  const RETRY_READS = /^(get_|home_status|radio_status|mandatory_get|attendance_form|reserve_plan_get|lionet_status|shavzakon_init|shavzakon_list|shavzak_get_)/;
+  const RETRY_READS = /^(get_|home_status|radio_status|mandatory_get|attendance_form|attendance_company_plan|reserve_plan_get|lionet_status|shavzakon_init|shavzakon_list|shavzak_get_)/;
   async function apiCall(payload, timeoutMs, opts) {
     for (let i = 0; ; i++) {
       const t0 = Date.now();
@@ -4177,6 +4178,7 @@
     ["attStatusBox", "attDayState"].forEach(hideBox);
 
     const perms = currentUser.permissions || {};
+    document.getElementById("attCompanyWrap").classList.toggle("hidden", !perms.adminPanel);
     const allowed = perms.attendanceAllCompany ? ALL_FRAMEWORKS : (perms.allowedAttendanceFrameworks || []).map(normalizeFramework);
     const fwSel = document.getElementById("attFrameworkSelect");
     fwSel.innerHTML = "";
@@ -4305,7 +4307,37 @@
     });
   }
 
-  // ממלא את הטופס לפי מה שדווח ליום שלפני תאריך הדוח
+  // הכפתורים המהירים שולחים מיד. אם כבר יש דיווח או סימונים - שואלים לפני שמחליפים
+  function attBulkSend(fill) {
+    const go = () => { fill(); submitAttendanceReport(true); };
+    if (!attDirty && !attendanceSoldiers.some(s => s.mainStatus)) { go(); return; }
+    confirmModal("להחליף את הדיווח?", `ל${attFwShown} כבר יש ${attDirty ? "סימונים" : "דיווח"} ל-${document.getElementById("attReportDate").dataset.shown}. הדיווח החדש יחליף אותם.`, "החלף ושלח", go);
+  }
+  function reportAllPresent() { attBulkSend(() => setAllAttendance(true)); }
+
+  // כל הפלוגה בלחיצה אחת - רק "שלומי"
+  async function reportCompanyLikePrev(btn) {
+    if (attDirty) { toast("יש סימונים שעוד לא נשלחו. יש לשלוח אותם קודם", "err"); return; }
+    setBtnBusy(btn, true, "בודק...");
+    const plan = await apiCall({ action: "attendance_company_plan", date: attDatePicked ? document.getElementById("attReportDate").dataset.shown : undefined });
+    setBtnBusy(btn, false);
+    if (currentScreen !== "attendance") return;
+    if (!isOk(plan)) { toast(plan.message || "שגיאה", "err"); return; }
+    const miss = plan.missing.length ? ` בלי דיווח ל-${plan.prev}, יישארו "לא דווח" (${plan.missing.length}): ${plan.missing.join(", ")}.` : "";
+    if (!plan.toReport) { showBox("attStatusBox", (plan.missing.length ? `אין מה להעתיק ל-${plan.date}.` : `כל הפלוגה כבר דווחה ל-${plan.date}.`) + miss, !plan.missing.length); return; }
+    confirmModal(`דיווח כל הפלוגה ל-${plan.date}`, `לפי ${plan.prev}: ${plan.toReport} חיילים, מתוכם ${plan.present} נוכחים.` + (plan.already ? ` ${plan.already} כבר דווחו ולא ישתנו.` : "") + miss, "שלח דיווח", async () => {
+      setBtnBusy(btn, true, "שולח דיווח...");
+      const res = await apiCall({ action: "attendance_company_copy", date: plan.date });
+      setBtnBusy(btn, false);
+      invalidateSharedDB();
+      if (currentScreen !== "attendance") { toast(res.message, isOk(res) ? "ok" : "err"); return; }
+      if (attFwShown && !attDirty) await loadAndRenderAttendanceSoldiers(plan.date, true);
+      showBox("attStatusBox", (isOk(res) ? "" : "הדיווח לא נשמר: ") + res.message + (isOk(res) ? miss && "." + miss : ""), isOk(res));
+      if (isOk(res)) toast(res.message, "ok");
+    });
+  }
+
+  // מדווח לפי מה שדווח ליום שלפני תאריך הדיווח
   async function restoreYesterdayAttendance(btn) {
     const fw = normalizeFramework(document.getElementById("attFrameworkSelect").value);
     const rDate = document.getElementById("attReportDate").value.trim();
@@ -4317,8 +4349,8 @@
     setBtnBusy(btn, false);
     if (!isOk(res)) { toast(res.message || "שגיאה", "err"); return; }
     if (!res.found) { toast(`לא נמצא דיווח של ${fw} ל-${prev}`, "err"); return; }
-    let n = 0;
-    attendanceSoldiers.forEach((s, idx) => {
+    if (currentScreen !== "attendance" || attFwShown !== fw || document.getElementById("attReportDate").dataset.shown !== rDate) return;
+    attBulkSend(() => attendanceSoldiers.forEach((s, idx) => {
       const st = res.statuses[s.personalNumber];
       if (!st) return;
       let isPres = st.mainStatus === "נוכח", sub = st.subStatus || "";
@@ -4332,9 +4364,7 @@
         document.getElementById(`attNoteBox_${idx}`).classList.toggle("hidden", a !== "אחר");
         document.getElementById(`attNote_${idx}`).value = a === "אחר" ? (st.notes || "") : "";
       }
-      n++;
-    });
-    toast(`מולא לפי ${prev} (${n}/${attendanceSoldiers.length}). עדיין לא נשלח`);
+    }));
   }
 
   function updateAttCounter() {
@@ -4347,7 +4377,7 @@
     document.getElementById("attCounter").textContent = `נוכחים: ${pres} / ${attendanceSoldiers.length}` + (none ? ` · לא סומנו: ${none}` : "");
   }
 
-  async function submitAttendanceReport() {
+  async function submitAttendanceReport(quick) {
     const fw = normalizeFramework(document.getElementById("attFrameworkSelect").value);
     const reporter = document.getElementById("attReporterName").value.trim();
     const rDate = document.getElementById("attReportDate").value.trim();
@@ -4370,10 +4400,10 @@
     if (!records.length) { toast("עוד לא סומן אף חייל", "err"); return; }
 
     const send = async () => {
-      const btn = document.getElementById("btnSubmitAtt");
-      setBtnBusy(btn, true, "שולח דיווח...");
+      const btns = ["btnSubmitAtt", "btnAttRestore", "btnAttAll", "btnAttCompany"].map(id => document.getElementById(id));
+      btns.forEach(b => setBtnBusy(b, true, b.id === "btnSubmitAtt" || quick ? "שולח דיווח..." : ""));
       const res = await apiCall({ action: "submit_attendance", framework: fw, reporterName: reporter, reportDate: rDate, records });
-      setBtnBusy(btn, false);
+      btns.forEach(b => setBtnBusy(b, false));
       if (!isOk(res)) { showBox("attStatusBox", `הדיווח לא נשמר: ${res.message || "שגיאה"}`, false); return; }
       invalidateSharedDB();
       attDirty = false;
@@ -4384,10 +4414,11 @@
       if (currentScreen !== "attendance" || attFwShown !== fw || !attendanceSoldiers.length) return;
       const ok = new Map(attendanceSoldiers.map(s => [s.personalNumber, s.mainStatus]));
       const bad = records.filter(r => ok.get(r.personalNumber) !== r.mainStatus);
+      if (!bad.length && skipped.length) showBox("attStatusBox", `נשמר. עדיין לא דווחו: ${skipped.join(", ")}`, false);
       if (!bad.length) toast(`הדיווח של ${fw} ל-${rDate} נשמר`, "ok");
       else showBox("attStatusBox", `הדיווח נשלח אבל לא נשמר עבור: ${bad.map(r => r.name).join(", ")}. יש לשלוח שוב.`, false);
     };
-    if (skipped.length) confirmModal(`${skipped.length} חיילים לא סומנו`, `לא סומנו: ${skipped.join(", ")}. הם יישארו "לא דווח".`, "שלח בלעדיהם", send);
+    if (skipped.length && !quick) confirmModal(`${skipped.length} חיילים לא סומנו`, `לא סומנו: ${skipped.join(", ")}. הם יישארו "לא דווח".`, "שלח בלעדיהם", send);
     else send();
   }
 
