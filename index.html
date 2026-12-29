@@ -498,6 +498,16 @@
     .mc-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; background: var(--surface); border: 1px solid var(--line); border-inline-start: 4px solid var(--warn); border-radius: var(--radius-md); padding: 9px 11px; margin-bottom: 6px; }
     .mc-row.done { border-inline-start-color: var(--ok); }
     .mc-nm { font-weight: 600; }
+    .gear-sum { display: flex; justify-content: space-between; align-items: center; gap: 8px; cursor: pointer; }
+    .gear-li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding-block: 8px; }
+    details .gear-li { border-top: 1px solid var(--line); margin-top: 8px; }
+    .gear-line, .gear-act { display: flex; gap: 8px; align-items: center; }
+    .gear-line { margin-top: 8px; } .gear-line input, .gear-act input { margin: 0; }
+    .gear-line .g-qty { width: 76px; flex: none; } .gear-act .g-n { width: 60px; padding: 6px; text-align: center; }
+    .gear-act .btn-mini { white-space: nowrap; }
+    .gear-pend { border-color: var(--warn); background: var(--warn-soft); }
+    .gear-add { border: 1px solid var(--line-strong); border-radius: var(--radius-md); padding: 10px 12px; margin: 12px 0; }
+    .gear-add > summary { font-weight: 700; color: var(--olive); cursor: pointer; }
     #mcSearch { width: 100%; box-sizing: border-box; min-height: 42px; margin: 8px 0 0; border: 1px solid var(--line-strong); border-radius: var(--radius-md); padding: 0 12px; font: inherit; background: var(--surface); color: var(--ink); }
 </style>
 </head>
@@ -645,6 +655,7 @@
     <div class="card">
       <h2>טופס חתימות</h2>
       <div id="weaponGateNote" class="hidden" style="background:var(--warn-soft);color:var(--warn);border-radius:10px;padding:10px 12px;margin-bottom:10px;font-weight:600;">היום הראשון שלך במילואים – קודם כל חתימה על הנשק.</div>
+      <div id="gearPending"></div>
       <div id="gearLoading" class="loading-msg">טוען ציוד...</div>
       <div id="gearContent" class="hidden">
         <div class="btn-tab-container">
@@ -688,6 +699,16 @@
         </div>
       </div>
       <div id="soldierActionStatus" class="status-box"></div>
+    </div>
+  </div>
+
+  <!-- ציוד פלוגה / מחלקתי -->
+  <div id="screenGear" class="narrow-wrap hidden">
+    <div class="card">
+      <h2 id="gearTitle">ציוד פלוגה</h2>
+      <div id="gearTabs" class="mc-chips" style="flex-wrap:wrap;"></div>
+      <div id="gearStatus" class="status-box"></div>
+      <div id="gearBody" style="margin-top:10px;"></div>
     </div>
   </div>
 
@@ -1562,7 +1583,7 @@
   }
 
   // ניסיון חוזר שקט: כשהשרת עמוס (השמירה עוד לא התחילה, בטוח לנסות שוב), או כשקריאת נתונים נכשלה מהר
-  const RETRY_READS = /^(get_|home_status|radio_status|mandatory_get|attendance_form|attendance_company_plan|reserve_plan_get|lionet_status|shavzakon_init|shavzakon_list|shavzak_get_)/;
+  const RETRY_READS = /^(get_|home_status|radio_status|mandatory_get|attendance_form|attendance_company_plan|gear_get|reserve_plan_get|lionet_status|shavzakon_init|shavzakon_list|shavzak_get_)/;
   async function apiCall(payload, timeoutMs, opts) {
     for (let i = 0; ; i++) {
       const t0 = Date.now();
@@ -2099,7 +2120,7 @@
 
   function hideAllScreens() {
     ["screenLogin", "screenHub", "screenHome", "screenPush", "screenShavzakView", "screenSignatures", "screenAttendance",
-     "screenMaflag", "screenReports", "screenShavzakBuilder", "screenAdmin", "screenRadio", "screenShavzakon", "screenReservePlan", "screenLionet", "screenLionetReport", "screenMandatory"]
+     "screenMaflag", "screenReports", "screenShavzakBuilder", "screenAdmin", "screenRadio", "screenShavzakon", "screenReservePlan", "screenLionet", "screenLionetReport", "screenMandatory", "screenGear"]
       .forEach(id => document.getElementById(id).classList.add("hidden"));
   }
 
@@ -2204,7 +2225,7 @@
     const p = (currentUser && currentUser.permissions) || {};
     const map = { home: !isPlainSoldier(), shavzak_view: true, radio: true, signatures: true, shavzakon: p.shavzakon || p.adminPanel,
       attendance: p.attendanceReport || p.adminPanel, reserve: p.reservePlan || p.adminPanel,
-      shavzak_build: canBuildShavzak(), lionet: canLionet(), lionet_report: p.commsReports || p.adminPanel, radio_report: p.commsReports || p.adminPanel };
+      shavzak_build: canBuildShavzak(), gear: canGear(), lionet: canLionet(), lionet_report: p.commsReports || p.adminPanel, radio_report: p.commsReports || p.adminPanel };
     return Boolean(map[key]);
   }
   const OLD_SHV_KEYS = ["shavzak_platoon", "shavzak_officers", "shavzak_final"];
@@ -2314,9 +2335,10 @@
   function isPlainSoldier() {
     const p = (currentUser && currentUser.permissions) || {};
     return !(p.shavzakon || p.attendanceReport || p.shavzakBuild || p.shavzakPlatoon || p.shavzakOfficers || p.shavzakFinalApproval ||
-      p.maflagReturns || p.reportsCenter || p.adminPanel || p.reservePlan || p.commsReports || p.hamal);
+      p.maflagReturns || p.reportsCenter || p.adminPanel || p.reservePlan || p.commsReports || p.hamal || p.platoonGear);
   }
   // ליונטים: מוצג למפקדים/חמ"ל כשהמודול מופעל; למשק"ש ולשלומי תמיד (כדי להכין את המצבה מראש)
+  function canGear() { const p = (currentUser && currentUser.permissions) || {}; return Boolean(p.platoonGear || p.maflagReturns); }
   function canLionet() {
     const p = (currentUser && currentUser.permissions) || {};
     const on = Boolean(currentUser && currentUser.features && currentUser.features.lionet);
@@ -2518,6 +2540,7 @@
       shavzakon: svg('<rect x="6" y="4" width="12" height="17" rx="2"></rect><path d="M9 4V3h6v1"></path><path d="M9 13l2 2 4-4"></path>'),
       attendance: svg('<circle cx="9" cy="8" r="3.2"></circle><path d="M3.5 19c.6-3 2.8-4.6 5.5-4.6s4.9 1.6 5.5 4.6"></path><path d="M15.5 5.2a3 3 0 0 1 0 5.6M17 14.6c1.8.5 3 1.9 3.5 4.4"></path>'),
       maflag: svg('<path d="M21 8l-9-5-9 5 9 5 9-5z"></path><path d="M3 8v8l9 5 9-5V8"></path><path d="M12 13v8"></path>'),
+      gear: svg('<rect x="3" y="7" width="18" height="13" rx="2"></rect><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><path d="M3 12h18M12 11v3"></path>'),
       radio_report: svg('<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"></path>'),
       lionet: svg('<rect x="6" y="2.5" width="12" height="19" rx="2.5"></rect><path d="M10 18.5h4"></path><path d="M9.5 10.5l2 2 3.5-3.5"></path>'),
       lionet_report: svg('<rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M7 9h4M7 13h4M7 17h4"></path><path d="M14 9l1.2 1.2L17.5 8M14 14.5h3.5"></path>'),
@@ -2571,6 +2594,7 @@
       { show: canMandatory(), icon: "", title: "תכני חובה", desc: mcAll() ? "כל הפלוגה" : currentUser.framework, key: "mandatory" },
       { show: Boolean(perms.attendanceReport), icon: "", title: "נוכחות", desc: perms.attendanceAllCompany ? "כל הפלוגה" : (perms.allowedAttendanceFrameworks || []).join(", "), key: "attendance" },
       { show: Boolean(perms.maflagReturns), icon: "", title: "זיכויים", desc: "ציוד ודוחות", key: "maflag" },
+      { show: canGear(), icon: "", title: perms.maflagReturns ? "ציוד פלוגה" : "ציוד מחלקתי", desc: perms.maflagReturns ? "מלאי, סמלים ודרישות" : "חתימה והחתמת חיילים", key: "gear" },
       { show: canLionet(), icon: "", title: "ליונט", desc: "דיווח יומי", key: "lionet" },
       { show: Boolean(perms.commsReports || perms.adminPanel), icon: "", title: "דוח קשרים", desc: "מיקום ותנועות", key: "radio_report" },
       { show: Boolean(perms.commsReports || perms.adminPanel), icon: "", title: "דוח ליונטים", desc: "דיווח יומי ומצבה", key: "lionet_report" },
@@ -2597,7 +2621,7 @@
     mcQ.clear(); clearTimeout(mcTimer);
     { const pt = lsGet("pushToken"); if (authToken && pt) { apiCall({ action: "push_unregister", fcmToken: pt }); lsSet("pushRegFor", ""); } }
     if (authToken && !silent) apiCall({ action: "logout" });
-    currentUser = null; authToken = null; shvState = null; sharedDB = null; soldierGearData = null; mafLoadedSoldier = null;
+    currentUser = null; authToken = null; shvState = null; sharedDB = null; soldierGearData = null; mafLoadedSoldier = null; gearData = null;
     mobileWarningShown = false; shvForceSkeletonEdit = false;
     clearSession();
     document.getElementById("userProfileBar").classList.add("hidden");
@@ -2654,6 +2678,10 @@
     } else if (screenKey === "attendance") {
       document.getElementById("screenAttendance").classList.remove("hidden");
       await loadAttendanceScreen();
+    } else if (screenKey === "gear") {
+      document.getElementById("screenGear").classList.remove("hidden");
+      gearData = null;
+      await loadGearScreen();
     } else if (screenKey === "maflag") {
       document.getElementById("screenMaflag").classList.remove("hidden");
       switchMafSubTab("card");
@@ -4009,6 +4037,7 @@
       loading.textContent = "" + ((res.soldierData && res.soldierData.message) || res.message || "שגיאה בטעינת הציוד");
       return;
     }
+    document.getElementById("gearPending").innerHTML = (res.pendingGear || []).map(gearPendCard).join("");
     if (res.weaponsTools) wpToolsList = res.weaponsTools;
     if (res.logisticsTools) lgToolsList = res.logisticsTools;
     soldierGearData = res.soldierData.soldier;
@@ -4163,6 +4192,199 @@
     setBtnBusy(btn, false);
     showBox("soldierActionStatus", r.message, isOk(r));
     if (isOk(r)) await loadSoldierGearScreen(true);
+  }
+
+  // ==========================================
+  // ציוד פלוגה / ציוד מחלקתי
+  // ==========================================
+  let gearData = null, gearTab = "", gearBusy = false;
+  const gearCanon = t => cleanHebrewText(t).replace(/["״׳'`\s]/g, "").toLowerCase();
+  const gearLeft = item => { const m = gearData.summary.find(x => gearCanon(x.item) === gearCanon(item)); return m && m.inStock ? m.left : null; };
+  const gearSer = s => s ? ` <span class="mc-muted">מס' ${escapeHtml(s)}</span>` : "";
+  const gearItemsTxt = items => items.map(x => `${x.item}${x.qty > 1 ? " x" + x.qty : ""}${x.serial ? " (מס' " + x.serial + ")" : ""}`).join(", ");
+
+  async function loadGearScreen(keepStatus) {
+    if (!keepStatus) hideBox("gearStatus");
+    if (!gearData || !keepStatus) document.getElementById("gearBody").innerHTML = '<div class="loading-msg">טוען...</div>';
+    const res = await apiCall({ action: "gear_get" });
+    if (currentScreen !== "gear") return;
+    if (!isOk(res)) { document.getElementById("gearBody").innerHTML = ""; showBox("gearStatus", res.message || "שגיאה בטעינה", false); return; }
+    gearData = res;
+    const tabs = [];
+    if (res.canManage) tabs.push(["stock", "ציוד פלוגה"], ["sgt", "סמלים"], ["req", "דרישות"]);
+    if (res.canPlatoon) tabs.push(["mine", "ציוד מחלקתי"]);
+    if (!tabs.some(t => t[0] === gearTab)) gearTab = tabs[0][0];
+    document.getElementById("gearTitle").textContent = res.canManage ? "ציוד פלוגה" : "ציוד מחלקתי";
+    document.getElementById("gearTabs").innerHTML = tabs.length > 1 ? tabs.map(t => `<button type="button" data-t="${t[0]}" onclick="gearGo('${t[0]}')">${escapeHtml(t[1])}</button>`).join("") : "";
+    gearRender();
+  }
+  function gearGo(t) { gearTab = t; hideBox("gearStatus"); gearRender(); }
+  function gearRender() {
+    document.querySelectorAll("#gearTabs button").forEach(b => b.classList.toggle("on", b.dataset.t === gearTab));
+    const body = document.getElementById("gearBody");
+    body.innerHTML = { stock: gearStockHtml, sgt: gearSgtHtml, req: gearReqHtml, mine: gearMineHtml }[gearTab]();
+    body.querySelectorAll("[data-gear-rows]").forEach(el => gearAddRow(el.dataset.gearRows));
+  }
+  // כל פעולה: שליחה, הודעה, וטעינה מחדש מהשרת
+  async function gearDo(payload, btn) {
+    if (gearBusy) return;
+    gearBusy = true;
+    setBtnBusy(btn, true, "שומר...");
+    const res = await apiCall(payload);
+    setBtnBusy(btn, false);
+    gearBusy = false;
+    invalidateSharedDB();
+    if (isOk(res)) { toast(res.message, "ok"); if (currentScreen === "gear") await loadGearScreen(true); }
+    if (currentScreen === "gear") showBox("gearStatus", res.message || "שגיאה", isOk(res));
+    return res;
+  }
+
+  // --- שורות פריטים בטופס ---
+  // kind: add = הוספה למלאי, sign = בחירה מהמלאי, issue = בחירה ממה שחתום על הסמל
+  function gearAddRow(id) {
+    const box = document.getElementById(id), kind = box.dataset.kind, div = document.createElement("div");
+    div.className = "item-box gear-row";
+    let pick;
+    if (kind === "add") pick = `<input type="text" class="g-item" list="gearNames" placeholder="שם הפריט">`;
+    else if (kind === "issue") pick = `<select class="g-item"><option value="">-- בחר פריט --</option>${gearData.mine.filter(h => h.qty > h.waiting).map(h => `<option value="${escapeHtml(h.id)}">${escapeHtml(h.item)}${h.serial ? " מס' " + escapeHtml(h.serial) : ""} (יש ${h.qty - h.waiting})</option>`).join("")}</select>`;
+    else pick = `<select class="g-item" onchange="this.nextElementSibling.classList.toggle('hidden', this.value!=='OTHER_CUSTOM')"><option value="">-- בחר פריט --</option>${gearData.summary.filter(m => m.inStock).map(m => `<option value="${escapeHtml(m.item)}">${escapeHtml(m.item)} (נשאר ${m.left})</option>`).join("")}<option value="OTHER_CUSTOM">פריט אחר</option></select><input type="text" class="g-other hidden" placeholder="שם הפריט">`;
+    div.innerHTML = `${pick}<div class="gear-line"><input type="number" class="g-qty" value="1" min="1" inputmode="numeric" aria-label="כמות">${kind === "issue" ? "" : `<input type="text" class="g-serial" placeholder="מס' סידורי (לא חובה)">`}<button type="button" class="btn-trash" aria-label="הסר" onclick="this.closest('.gear-row').remove()">✕</button></div>`;
+    box.appendChild(div);
+  }
+  function gearRowsRead(id) {
+    const out = [];
+    for (const r of document.querySelectorAll(`#${id} .gear-row`)) {
+      let item = r.querySelector(".g-item").value.trim();
+      if (item === "OTHER_CUSTOM") item = r.querySelector(".g-other").value.trim();
+      if (!item) continue;
+      const qty = Number(r.querySelector(".g-qty").value), ser = r.querySelector(".g-serial");
+      if (!Number.isInteger(qty) || qty < 1) { toast("כמות לא תקינה", "err"); return null; }
+      out.push({ item, qty, serial: ser ? ser.value.trim() : "" });
+    }
+    if (!out.length) { toast("נא להוסיף לפחות פריט אחד", "err"); return null; }
+    return out;
+  }
+  function gearForm(id, kind) { return `<div id="${id}" data-gear-rows="${id}" data-kind="${kind}"></div><button type="button" class="btn-add-line" onclick="gearAddRow('${id}')">+ פריט נוסף</button>`; }
+  function gearOpts(list, sel, ph) { return `<option value="">${ph}</option>` + sortSoldiersByFw(list).map(s => `<option value="${escapeHtml(s.key)}"${s.key === sel ? " selected" : ""}>${escapeHtml(s.name)} · ${escapeHtml(s.framework)}</option>`).join(""); }
+  // מעבר למה שנשאר במלאי: אזהרה בלבד
+  function gearOverCheck(items, okText, next) {
+    const sum = {};
+    items.forEach(x => { const k = gearCanon(x.item); (sum[k] = sum[k] || { item: x.item, qty: 0 }).qty += x.qty; });
+    const over = Object.values(sum).map(x => { const l = gearLeft(x.item); return l === null ? `${x.item}: לא רשום בציוד הפלוגה` : x.qty > l ? `${x.item}: ${x.qty}, נשארו ${Math.max(0, l)}` : ""; }).filter(Boolean);
+    if (over.length) confirmModal("יותר ממה שיש במלאי", over.join("\n"), okText, next); else next();
+  }
+
+  // --- מפל"ג: ציוד פלוגה ---
+  function gearStockHtml() {
+    const sum = gearData.summary, extra = sum.filter(m => !m.inStock && m.sergeants);
+    const names = [...new Set([...gearData.stock.map(s => s.item), ...gearData.tools])];
+    const rows = sum.filter(m => m.inStock).map(m => `<details class="item-box"><summary class="gear-sum"><span><b>${escapeHtml(m.item)}</b><span class="mc-muted" style="display:block;">חתום: ${escapeHtml([...new Set(gearData.stock.filter(s => gearCanon(s.item) === gearCanon(m.item)).map(s => s.signer || "חסר"))].join(", "))}</span></span><span class="chip ${m.left < 0 ? "bad" : "ok"}">נשאר ${m.left}</span></summary>
+      <div class="mc-muted">סה"כ ${m.total} · סמלים ${m.sergeants} · חיילים ${m.soldiers}</div>
+      ${gearData.stock.filter(s => gearCanon(s.item) === gearCanon(m.item)).map(s => `<div class="gear-li"><div>${s.qty} יח'${gearSer(s.serial)}<div class="mc-muted">חתום: ${escapeHtml(s.signer || "חסר")}${s.signerOk ? "" : ' <span class="chip bad">לא ברשימת הפעילים</span>'}${s.note ? " · " + escapeHtml(s.note) : ""}</div></div><button type="button" class="btn-mini" onclick="gearEdit('${s.id}')">עריכה</button></div><div id="gEd_${s.id}"></div>`).join("")}</details>`).join("");
+    return `<datalist id="gearNames">${names.map(n => `<option value="${escapeHtml(n)}"></option>`).join("")}</datalist>
+      <details class="gear-add"${rows ? "" : " open"}><summary>הוספת ציוד</summary>
+        <label>מי חתום על הציוד:</label><select id="gearSigner">${gearOpts(gearData.people, gearData.meKey, "-- בחר חותם --")}</select>
+        <label>פריטים:</label>${gearForm("gearAddRows", "add")}
+        <input type="text" id="gearAddNote" placeholder="הערה (לא חובה)">
+        <button type="button" class="btn-action btn-success" onclick="gearAddSave(this)">הוסף לציוד הפלוגה</button></details>
+      <div class="home-sec">מה הפלוגה חתומה</div>${rows || '<div class="mc-muted">עדיין לא נוסף ציוד.</div>'}
+      ${extra.length ? `<div class="mc-sec">חתום על סמלים ולא רשום בפלוגה</div>${extra.map(m => `<div class="item-box">${escapeHtml(m.item)} · ${m.sergeants}</div>`).join("")}` : ""}`;
+  }
+  function gearAddSave(btn) {
+    const signerKey = document.getElementById("gearSigner").value;
+    if (!signerKey) { toast("חובה לבחור מי חתום על הציוד", "err"); return; }
+    const items = gearRowsRead("gearAddRows");
+    if (items) gearDo({ action: "gear_stock_add", signerKey, items, note: document.getElementById("gearAddNote").value }, btn);
+  }
+  function gearEdit(id) {
+    const s = gearData.stock.find(x => x.id === id), box = document.getElementById("gEd_" + id);
+    if (box.innerHTML) { box.innerHTML = ""; return; }
+    box.innerHTML = `<label>חתום:</label><select class="ge-signer">${gearOpts(gearData.people, s.signerKey, "-- בחר חותם --")}</select>
+      <label>כמות (0 = הסרה מהמלאי):</label><input type="number" class="ge-qty" min="0" value="${s.qty}">
+      <label>מספר סידורי:</label><input type="text" class="ge-serial" value="${escapeHtml(s.serial)}">
+      <label>הערה:</label><input type="text" class="ge-note" value="${escapeHtml(s.note)}">
+      <button type="button" class="btn-action btn-success" onclick="gearEditSave('${id}', this)">שמור</button>`;
+  }
+  function gearEditSave(id, btn) {
+    const s = gearData.stock.find(x => x.id === id), v = c => document.querySelector(`#gEd_${id} .${c}`).value.trim();
+    const qty = Number(v("ge-qty")), signerKey = v("ge-signer");
+    if (v("ge-qty") === "" || !Number.isInteger(qty) || qty < 0) { toast("כמות לא תקינה", "err"); return; }
+    if (qty && !signerKey) { toast("חובה לבחור מי חתום על הציוד", "err"); return; }
+    const go = () => gearDo({ action: "gear_stock_edit", id, qty, signerKey, serial: v("ge-serial"), note: v("ge-note") }, btn);
+    if (qty === 0) confirmModal("הסרה מהמלאי", `להסיר את ${s.item} (${s.qty}) מציוד הפלוגה?`, "הסר", go); else go();
+  }
+
+  // --- מפל"ג: סמלים ודרישות ---
+  function gearSgtHtml() {
+    const names = [...new Set([...gearData.sergeants.map(s => s.name), ...gearData.holdings.map(h => h.name)])];
+    if (!names.length) return '<div class="mc-muted">אין סמלים. את התפקיד "סמל" נותנים במסך הניהול.</div>';
+    return names.map(n => {
+      const list = gearData.holdings.filter(h => h.name === n), s = gearData.sergeants.find(x => x.name === n);
+      return `<div class="mc-sec ok">${escapeHtml(n)} · ${escapeHtml(s ? s.framework : list[0].framework)}</div>` + (list.length ? list.map(h => `<div class="item-box gear-li"><div><b>${escapeHtml(h.item)}</b> x${h.qty}${gearSer(h.serial)}</div>${gearQtyBtn(`gearCredit('${h.id}', this)`, h.qty, "זכה")}</div>`).join("") : '<div class="mc-muted">לא חתום על ציוד מחלקתי.</div>');
+    }).join("");
+  }
+  function gearQtyBtn(call, max, text) { return `<div class="gear-act"><input type="number" class="g-n" min="1" max="${max}" value="${max}" aria-label="כמות"><button type="button" class="btn-mini" onclick="${call}">${text}</button></div>`; }
+  function gearQtyOf(btn, max) { const n = Number(btn.parentElement.querySelector(".g-n").value); if (!Number.isInteger(n) || n < 1 || n > max) { toast(`כמות בין 1 ל-${max}`, "err"); return 0; } return n; }
+  function gearCredit(id, btn) {
+    const h = gearData.holdings.find(x => x.id === id), qty = gearQtyOf(btn, h.qty);
+    if (qty) confirmModal("זיכוי סמל", `לזכות את ${h.name} על ${h.item} x${qty}? הציוד יחזור למלאי הפלוגה.`, "זכה", () => gearDo({ action: "gear_credit", id, qty }, btn));
+  }
+  function gearReqHtml() {
+    const CH = { "ממתין": "warn", "נחתם": "ok", "נדחה": "bad", "בוטל": "mute" };
+    return `<label>לאיזה סמל:</label><select id="gearTo">${gearOpts(gearData.sergeants, "", "-- בחר סמל --")}</select>
+      <label>ציוד לחתימה:</label>${gearForm("gearReqRows", "sign")}
+      <input type="text" id="gearReqNote" placeholder="הערה (לא חובה)">
+      <button type="button" class="btn-action btn-success" onclick="gearReqSend(this)">שלח לחתימה</button>
+      <div class="home-sec">דרישות שנשלחו</div>` + (gearData.requests.length ? gearData.requests.map(r => `<div class="item-box"><div class="gear-sum"><b>${escapeHtml(r.to)}</b><span class="chip ${CH[r.status] || "mute"}">${escapeHtml(r.status)}</span></div><div>${escapeHtml(gearItemsTxt(r.items))}</div><div class="mc-muted">${escapeHtml(r.from)}, ${fmtTime(r.at)}${r.note ? " · " + escapeHtml(r.note) : ""}</div>${r.status === "ממתין" ? `<button type="button" class="btn-mini danger" onclick="gearDo({action:'gear_cancel',id:'${r.id}'}, this)">בטל דרישה</button>` : ""}</div>`).join("") : '<div class="mc-muted">עדיין לא נשלחו דרישות.</div>');
+  }
+  function gearReqSend(btn) {
+    const toKey = document.getElementById("gearTo").value;
+    if (!toKey) { toast("נא לבחור סמל", "err"); return; }
+    const items = gearRowsRead("gearReqRows"), note = document.getElementById("gearReqNote").value;
+    if (items) gearOverCheck(items, "שלח בכל זאת", () => gearDo({ action: "gear_request", toKey, items, note }, btn));
+  }
+
+  // --- סמל ---
+  function gearPendCard(r) {
+    return `<div class="item-box gear-pend"><b>ממתין לחתימתך</b><div>${escapeHtml(gearItemsTxt(r.items))}</div><div class="mc-muted">מ${escapeHtml(r.from)}, ${fmtTime(r.at)}${r.note ? " · " + escapeHtml(r.note) : ""}</div>
+      <div class="btn-row"><button type="button" class="btn-action btn-success" onclick="gearAnswer('${r.id}', true, this)">קיבלתי, חותם</button><button type="button" class="btn-action btn-secondary" onclick="gearAnswer('${r.id}', false, this)">לא קיבלתי</button></div></div>`;
+  }
+  function gearAnswer(id, accept, btn) {
+    const go = async () => {
+      if (currentScreen === "gear") { gearDo({ action: "gear_answer", id, accept }, btn); return; }
+      if (gearBusy) return;
+      gearBusy = true; setBtnBusy(btn, true, "שומר...");
+      const res = await apiCall({ action: "gear_answer", id, accept });
+      setBtnBusy(btn, false); gearBusy = false;
+      if (currentScreen !== "signatures") return;
+      if (isOk(res)) await loadSoldierGearScreen(true);
+      showBox("soldierActionStatus", res.message || "שגיאה", isOk(res));
+    };
+    if (accept) go(); else confirmModal("לא קיבלת את הציוד?", "הדרישה תידחה ומי ששלח אותה יראה את זה.", "דחה", go);
+  }
+  function gearMineHtml() {
+    const g = gearData, issued = [];
+    g.issued.forEach(r => { if (r.status === "ממתין") issued.push(`<div class="item-box"><div class="gear-sum"><b>${escapeHtml(r.to)}</b><span class="chip warn">ממתין לחתימה</span></div><div>${escapeHtml(gearItemsTxt(r.items))}</div><button type="button" class="btn-mini danger" onclick="gearDo({action:'gear_cancel',id:'${r.id}'}, this)">בטל</button></div>`);
+      else r.items.forEach((x, i) => { const n = x.qty - (x.back || 0); if (n > 0) issued.push(`<div class="item-box gear-li"><div><b>${escapeHtml(r.to)}</b><div>${escapeHtml(x.item)} x${n}${gearSer(x.serial)}</div></div>${gearQtyBtn(`gearBack('${r.id}', ${i}, ${n}, this)`, n, "הוחזר אליי")}</div>`); }); });
+    return g.incoming.map(gearPendCard).join("") +
+      `<div class="home-sec">חתום עליי</div>` + (g.mine.length ? g.mine.map(h => `<div class="item-box"><b>${escapeHtml(h.item)}</b> x${h.qty}${gearSer(h.serial)}${h.waiting ? `<div class="mc-muted">${h.waiting} ממתינים לחתימת חייל</div>` : ""}</div>`).join("") : '<div class="mc-muted">אין ציוד מחלקתי חתום עליך.</div>') +
+      `<details class="gear-add"><summary>חתימה על ציוד מחלקתי</summary>${gearForm("gearSignRows", "sign")}<button type="button" class="btn-action btn-success" onclick="gearSignSave(this)">חתום</button></details>` +
+      (g.mine.length ? `<details class="gear-add"><summary>החתמת חייל</summary><label>חייל:</label><select id="gearSoldier">${gearOpts(g.soldiers, "", "-- בחר חייל --")}</select><label>ציוד:</label>${gearForm("gearIssueRows", "issue")}<button type="button" class="btn-action btn-success" onclick="gearIssueSend(this)">שלח לחתימת החייל</button></details>` : "") +
+      (issued.length ? `<div class="home-sec">אצל החיילים</div>${issued.join("")}` : "");
+  }
+  function gearSignSave(btn) {
+    const items = gearRowsRead("gearSignRows");
+    if (items) gearOverCheck(items, "חתום בכל זאת", () => gearDo({ action: "gear_sign", items }, btn));
+  }
+  function gearIssueSend(btn) {
+    const toKey = document.getElementById("gearSoldier").value;
+    if (!toKey) { toast("נא לבחור חייל", "err"); return; }
+    const items = gearRowsRead("gearIssueRows");
+    if (items) gearDo({ action: "gear_issue", toKey, items: items.map(x => ({ hold: x.item, qty: x.qty })) }, btn);
+  }
+  function gearBack(id, index, max, btn) {
+    const qty = gearQtyOf(btn, max);
+    if (qty) confirmModal("החזרת ציוד", `החייל החזיר לך ${qty}? הציוד יירד ממנו ויחזור אליך.`, "הוחזר", () => gearDo({ action: "gear_back", id, index, qty }, btn));
   }
 
   // ==========================================
