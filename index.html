@@ -350,6 +350,10 @@
     .radio-group { display: flex; gap: 8px; margin-bottom: 10px; }
     .radio-card { flex: 1; text-align: center; padding: 10px 4px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; font-size: 0.9rem; background: var(--surface-sunken); user-select: none; }
     .radio-card input { display: none; }
+    .att-card.none { border-inline-start: 4px solid var(--line-strong); }
+    .att-card .att-none { display: none; font-size: 0.8rem; font-weight: normal; color: var(--ink-muted); margin-inline-start: 6px; }
+    .att-card.none .att-none { display: inline; }
+    #btnSubmitAtt.unsent { position: sticky; bottom: calc(84px + env(safe-area-inset-bottom)); z-index: 5; }
     .radio-card.active-green { background: var(--ok); border-color: var(--ok); color: var(--on-olive); font-weight: bold; }
     .radio-card.active-red { background: var(--signal); border-color: var(--signal); color: var(--on-olive); font-weight: bold; }
     .wp-kit-container { display: none; margin-top: 10px; padding: 12px; background: var(--surface); border-radius: 8px; border: 1px solid var(--line-strong); }
@@ -725,17 +729,18 @@
   <div id="screenAttendance" class="narrow-wrap hidden">
     <div class="card">
       <h2>דיווח נוכחות</h2>
-      <label>תאריך תוקף הדוח (dd/mm/yyyy):</label>
+      <label>תאריך הדיווח:</label>
       <div class="date-input-group">
-        <input type="text" id="attReportDate" placeholder="dd/mm/yyyy">
+        <input type="text" id="attReportDate" placeholder="dd/mm/yyyy" onchange="attDateChanged()">
         <label class="date-pick-btn" title="בחר תאריך"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16" rx="2"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/><path d="M7 13h2M11 13h2M15 13h2M7 17h2M11 17h2"/></svg><input type="date" id="attDatePicker" onclick="openNativePicker(this)"></label>
       </div>
       <label>מסגרת:</label>
-      <select id="attFrameworkSelect" onchange="loadAndRenderAttendanceSoldiers()"></select>
+      <select id="attFrameworkSelect" onchange="attFrameworkChanged()"></select>
       <label>שם המדווח:</label>
       <input type="text" id="attReporterName">
+      <div id="attDayState" class="status-box"></div>
       <div id="attBulkWrap" class="att-bulk hidden">
-        <button type="button" class="btn-mini" id="btnAttRestore" onclick="restoreYesterdayAttendance(this)">שחזר את הדיווח מאתמול</button>
+        <button type="button" class="btn-mini" id="btnAttRestore" onclick="restoreYesterdayAttendance(this)">מלא לפי יום קודם</button>
         <button type="button" class="btn-mini" onclick="setAllAttendance(true)">סמן את כולם נוכחים</button>
       </div>
       <div id="attCounter" style="font-size:0.85rem;color:var(--olive);"></div>
@@ -1051,7 +1056,8 @@
           <option value="detailed">דוח שמי מפורט</option>
         </select>
         <label>תאריך הדוח:</label>
-        <input type="date" id="repPresDate">
+        <input type="date" id="repPresDate" onchange="renderPresCoverage()">
+        <div id="repPresCover" class="status-box"></div>
         <label>מסגרת:</label>
         <select id="repPresFw"><option value="ALL">כלל הפלוגה</option></select>
       </div>
@@ -1072,7 +1078,7 @@
         </div>
       </div>
 
-      <button type="button" class="btn-action btn-primary" onclick="generateHighCommandReport()">הפק דוח</button>
+      <button type="button" class="btn-action btn-primary" id="btnHcGen" onclick="generateHighCommandReport()">הפק דוח</button>
       <div id="hcRepErr" class="status-box status-err"></div>
       <div id="hcRepOut" class="hidden" style="margin-top:12px;">
         <textarea id="hcRepText" rows="11" readonly></textarea>
@@ -1555,7 +1561,7 @@
   }
 
   // ניסיון חוזר שקט: כשהשרת עמוס (השמירה עוד לא התחילה, בטוח לנסות שוב), או כשקריאת נתונים נכשלה מהר
-  const RETRY_READS = /^(get_|home_status|radio_status|mandatory_get|reserve_plan_get|lionet_status|shavzakon_init|shavzakon_list|shavzak_get_)/;
+  const RETRY_READS = /^(get_|home_status|radio_status|mandatory_get|attendance_form|reserve_plan_get|lionet_status|shavzakon_init|shavzakon_list|shavzak_get_)/;
   async function apiCall(payload, timeoutMs, opts) {
     for (let i = 0; ; i++) {
       const t0 = Date.now();
@@ -2980,13 +2986,15 @@
   }
 
   function confirmLeaveShavzak(next) {
-    if (currentScreen.indexOf("shavzak_") === 0 && currentScreen !== "shavzak_view" && hasUnsavedShavzak()) {
+    if (attUnsent()) {
+      confirmModal("הדיווח לא נשלח", attUnsentText(), "צא בלי לשלוח", () => { attDirty = false; next(); });
+    } else if (currentScreen.indexOf("shavzak_") === 0 && currentScreen !== "shavzak_view" && hasUnsavedShavzak()) {
       confirmModal("שינויים לא שמורים", "יש שיבוצים שלא נשמרו. לצאת בלי לשמור?", "צא בלי לשמור", next);
     } else next();
   }
 
   window.addEventListener("beforeunload", (e) => {
-    if (hasUnsavedShavzak()) { e.preventDefault(); e.returnValue = ""; }
+    if (hasUnsavedShavzak() || attUnsent()) { e.preventDefault(); e.returnValue = ""; }
   });
 
   function initShavzakBuilderScreen() {
@@ -4159,14 +4167,14 @@
   // ==========================================
   // דיווח נוכחות
   // ==========================================
+  let attDatePicked = false, attDirty = false, attLoadSeq = 0, attFwShown = "";
   async function loadAttendanceScreen() {
-    const tmr = new Date(); tmr.setDate(tmr.getDate() + 1);
-    document.getElementById("attReportDate").value = dateToEur(tmr);
+    attDatePicked = false; attDirty = false;
     const picker = document.getElementById("attDatePicker");
-    picker.value = dateToIso(tmr);
-    picker.onchange = function () { if (this.value) document.getElementById("attReportDate").value = isoToEur(this.value); };
+    attSetDate(dateToEur(new Date()));
+    picker.onchange = function () { if (this.value) { document.getElementById("attReportDate").value = isoToEur(this.value); attDateChanged(); } };
     document.getElementById("attReporterName").value = currentUser.name;
-    hideBox("attStatusBox");
+    ["attStatusBox", "attDayState"].forEach(hideBox);
 
     const perms = currentUser.permissions || {};
     const allowed = perms.attendanceAllCompany ? ALL_FRAMEWORKS : (perms.allowedAttendanceFrameworks || []).map(normalizeFramework);
@@ -4175,7 +4183,7 @@
     if (allowed.length === 1) {
       fwSel.innerHTML = `<option value="${escapeHtml(allowed[0])}">${escapeHtml(allowed[0])}</option>`;
       fwSel.disabled = true;
-      await loadAndRenderAttendanceSoldiers();
+      await loadAndRenderAttendanceSoldiers("");
     } else {
       fwSel.disabled = false;
       fwSel.innerHTML = `<option value="">-- בחר מסגרת --</option>` + allowed.map(f => `<option value="${escapeHtml(f)}">${escapeHtml(f)}</option>`).join("");
@@ -4185,52 +4193,91 @@
       document.getElementById("attCounter").textContent = "";
     }
   }
+  // סימונים שעוד לא נשלחו: מוצג ליד כפתור השליחה, ויש אזהרה לפני יציאה או מעבר מסגרת
+  function attUnsent() { return currentScreen === "attendance" && attDirty; }
+  function attUnsentText() { return `הנוכחות של ${attFwShown} ל-${document.getElementById("attReportDate").dataset.shown} סומנה אבל עוד לא נשלחה. הסימונים יימחקו.`; }
+  function attMarkDirty() {
+    attDirty = true;
+    document.getElementById("btnSubmitAtt").classList.add("unsent");
+    showBox("attStatusBox", "הסימונים עדיין לא נשלחו. יש ללחוץ על \"שלח דיווח נוכחות\".", false);
+  }
+  function attFrameworkChanged() {
+    const sel = document.getElementById("attFrameworkSelect"), next = sel.value;
+    const go = () => { sel.value = next; loadAndRenderAttendanceSoldiers(attDatePicked ? undefined : ""); };
+    if (!attDirty) { go(); return; }
+    sel.value = attFwShown;
+    confirmModal("הדיווח לא נשלח", attUnsentText(), "עבור בלי לשלוח", go);
+  }
+  function attSetDate(eur) {
+    const el = document.getElementById("attReportDate");
+    el.value = eur; el.dataset.shown = eur;
+    document.getElementById("attDatePicker").value = eurToIso(eur);
+  }
+  // תאריך אחר = טוענים את מה שנשמר לאותו תאריך
+  function attDateChanged() {
+    const el = document.getElementById("attReportDate");
+    if (!/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(el.value.trim())) { toast("תאריך לא תקין - יש להזין dd/mm/yyyy", "err"); return; }
+    const go = () => { attDatePicked = true; loadAndRenderAttendanceSoldiers(); };
+    if (!attDirty) { go(); return; }
+    openCustomModal("", "יש סימונים שלא נשלחו", `הסימונים ל-${el.dataset.shown} עוד לא נשלחו ויימחקו.`, "החלף תאריך", go, "ביטול", () => attSetDate(el.dataset.shown));
+  }
 
-  async function loadAndRenderAttendanceSoldiers() {
+  // date: "" = השרת בוחר (היום, או מחר אחרי 14:00 כשהיום כבר דווח). בלי פרמטר = התאריך שבטופס
+  async function loadAndRenderAttendanceSoldiers(date, keepStatus) {
     const fw = normalizeFramework(document.getElementById("attFrameworkSelect").value);
     const container = document.getElementById("attSoldiersContainer");
     const btn = document.getElementById("btnSubmitAtt");
+    const seq = ++attLoadSeq;
     container.innerHTML = "";
-    hideBox("attStatusBox");
+    attendanceSoldiers = []; attDirty = false; attFwShown = fw;
+    btn.classList.remove("unsent");
+    if (!keepStatus) hideBox("attStatusBox");
+    hideBox("attDayState");
+    btn.classList.add("hidden");
     document.getElementById("attBulkWrap").classList.add("hidden");
     document.getElementById("attCounter").textContent = "";
-    if (!fw) { btn.classList.add("hidden"); return; }
+    if (!fw) return;
 
     container.innerHTML = `<div class="card loading-msg">טוען חיילי ${escapeHtml(fw)}...</div>`;
-    const res = await apiCall({ action: "get_attendance_soldiers", filterFramework: fw });
-    if (!isOk(res)) { container.innerHTML = `<div class="card" style="text-align:center;color:var(--signal);">${escapeHtml(res.message)}</div>`; btn.classList.add("hidden"); return; }
-    const list = res.soldiers || [];
+    const want = date === undefined ? document.getElementById("attReportDate").value.trim() : date;
+    const res = await apiCall({ action: "attendance_form", filterFramework: fw, date: want || undefined });
+    if (seq !== attLoadSeq) return;
+    if (!isOk(res)) { container.innerHTML = `<div class="card" style="text-align:center;color:var(--signal);">${escapeHtml(res.message)}</div>`; return; }
+    attSetDate(res.date);
+    const list = (res.soldiers || []).map(s => Object.assign({}, s, s.status || { mainStatus: "", subStatus: "", notes: "" }));
     attendanceSoldiers = list;
     if (!list.length) {
       container.innerHTML = `<div class="card" style="text-align:center;color:var(--signal);">לא נמצאו חיילים פעילים תחת מסגרת "${escapeHtml(fw)}".</div>`;
-      btn.classList.add("hidden");
       return;
     }
+    const dayName = res.date === res.today ? "היום" : res.date === res.tomorrow ? "מחר" : "", lbl = (dayName ? dayName + ", " : "") + res.date;
+    const saved = list.filter(s => s.mainStatus).length, who = res.by ? ` ע"י ${res.by}${res.at ? ", " + fmtTime(res.at) : ""}` : "";
+    showBox("attDayState", !saved ? `${lbl}: טרם דווח` : saved === list.length ? `${lbl}: דווח${who}` : `${lbl}: דווח חלקית (${saved}/${list.length})${who}`, saved === list.length);
 
     container.innerHTML = list.map((s, idx) => {
-      const isPres = (s.mainStatus || "נוכח") === "נוכח";
-      const rawSub = s.subStatus || (isPres ? "נוכחות מלאה" : "חופשה");
+      const none = !s.mainStatus, isPres = s.mainStatus === "נוכח", isAbs = !none && !isPres;
+      const rawSub = s.subStatus || (isAbs ? "חופשה" : "נוכחות מלאה");
       const absSub = (rawSub === "גימלים" || rawSub.includes("ג'")) ? "גימלים" : rawSub;
-      const isOther = !isPres && absSub === "אחר";
-      return `<div class="card att-card" data-idx="${idx}">
-        <div style="font-weight:bold;font-size:1.05rem;margin-bottom:10px;">${escapeHtml(s.name)}</div>
+      const isOther = isAbs && absSub === "אחר";
+      return `<div class="card att-card${none ? " none" : ""}" data-idx="${idx}">
+        <div style="font-weight:bold;font-size:1.05rem;margin-bottom:10px;">${escapeHtml(s.name)}<span class="att-none">טרם דווח</span></div>
         <div class="radio-group">
           <label class="radio-card ${isPres ? "active-green" : ""}" id="attLblP_${idx}" onclick="setAttRadio(${idx}, true)"><input type="radio" name="attMain_${idx}" value="נוכח" ${isPres ? "checked" : ""}> נוכח</label>
-          <label class="radio-card ${!isPres ? "active-red" : ""}" id="attLblA_${idx}" onclick="setAttRadio(${idx}, false)"><input type="radio" name="attMain_${idx}" value="אינו נוכח" ${!isPres ? "checked" : ""}> אינו נוכח</label>
+          <label class="radio-card ${isAbs ? "active-red" : ""}" id="attLblA_${idx}" onclick="setAttRadio(${idx}, false)"><input type="radio" name="attMain_${idx}" value="אינו נוכח" ${isAbs ? "checked" : ""}> אינו נוכח</label>
         </div>
         <div id="attPresMenu_${idx}" class="${isPres ? "" : "hidden"}">
-          <select id="attSubP_${idx}">
+          <select id="attSubP_${idx}" onchange="attMarkDirty()">
             ${["נוכחות מלאה", "מגיע היום", "יוצא היום"].map(v => `<option value="${v}" ${rawSub === v ? "selected" : ""}>${v}</option>`).join("")}
           </select>
         </div>
-        <div id="attAbsMenu_${idx}" class="${!isPres ? "" : "hidden"}">
-          <select id="attSubA_${idx}" onchange="document.getElementById('attNoteBox_${idx}').classList.toggle('hidden', this.value!=='אחר')">
+        <div id="attAbsMenu_${idx}" class="${isAbs ? "" : "hidden"}">
+          <select id="attSubA_${idx}" onchange="attMarkDirty();document.getElementById('attNoteBox_${idx}').classList.toggle('hidden', this.value!=='אחר')">
             <option value="חופשה" ${absSub === "חופשה" ? "selected" : ""}>חופשה</option>
             <option value="גימלים" ${absSub === "גימלים" ? "selected" : ""}>ג' - רפואי</option>
             <option value="שוחרר" ${absSub === "שוחרר" ? "selected" : ""}>שוחרר</option>
             <option value="אחר" ${absSub === "אחר" ? "selected" : ""}>אחר</option>
           </select>
-          <div id="attNoteBox_${idx}" class="${isOther ? "" : "hidden"}"><input type="text" id="attNote_${idx}" placeholder="פרט סיבה..." value="${escapeHtml(s.notes || "")}"></div>
+          <div id="attNoteBox_${idx}" class="${isOther ? "" : "hidden"}"><input type="text" id="attNote_${idx}" oninput="attMarkDirty()" placeholder="פרט סיבה..." value="${escapeHtml(s.notes || "")}"></div>
         </div>
       </div>`;
     }).join("");
@@ -4240,6 +4287,9 @@
   }
 
   function setAttRadio(idx, isPres) {
+    attMarkDirty();
+    const card = document.querySelector(`.att-card[data-idx="${idx}"]`);
+    if (card) card.classList.remove("none");
     document.getElementById(`attLblP_${idx}`).className = "radio-card" + (isPres ? " active-green" : "");
     document.getElementById(`attLblA_${idx}`).className = "radio-card" + (!isPres ? " active-red" : "");
     document.querySelector(`input[name="attMain_${idx}"][value="${isPres ? "נוכח" : "אינו נוכח"}"]`).checked = true;
@@ -4284,16 +4334,17 @@
       }
       n++;
     });
-    toast(`שוחזר הדיווח מ-${prev} (${n}/${attendanceSoldiers.length})`, "ok");
+    toast(`מולא לפי ${prev} (${n}/${attendanceSoldiers.length}). עדיין לא נשלח`);
   }
 
   function updateAttCounter() {
-    let pres = 0;
+    let pres = 0, none = 0;
     attendanceSoldiers.forEach((s, idx) => {
       const r = document.querySelector(`input[name="attMain_${idx}"]:checked`);
-      if (r && r.value === "נוכח") pres++;
+      if (!r) none++;
+      else if (r.value === "נוכח") pres++;
     });
-    document.getElementById("attCounter").textContent = `נוכחים: ${pres} / ${attendanceSoldiers.length}`;
+    document.getElementById("attCounter").textContent = `נוכחים: ${pres} / ${attendanceSoldiers.length}` + (none ? ` · לא סומנו: ${none}` : "");
   }
 
   async function submitAttendanceReport() {
@@ -4305,20 +4356,39 @@
     { const [dd, mm, yy] = rDate.split("/").map(Number); const dt = new Date(yy, mm - 1, dd);
       if (dt.getFullYear() !== yy || dt.getMonth() !== mm - 1 || dt.getDate() !== dd) { toast(`התאריך ${rDate} לא קיים`, "err"); return; } }
 
-    const records = attendanceSoldiers.map((s, idx) => {
-      const isPres = document.querySelector(`input[name="attMain_${idx}"]:checked`).value === "נוכח";
+    if (rDate !== document.getElementById("attReportDate").dataset.shown) { attDateChanged(); return; }
+
+    const records = [], skipped = [];
+    attendanceSoldiers.forEach((s, idx) => {
+      const r = document.querySelector(`input[name="attMain_${idx}"]:checked`);
+      if (!r) { skipped.push(s.name); return; }
+      const isPres = r.value === "נוכח";
       const subStatus = isPres ? document.getElementById(`attSubP_${idx}`).value : document.getElementById(`attSubA_${idx}`).value;
       const notes = (!isPres && subStatus === "אחר") ? document.getElementById(`attNote_${idx}`).value.trim() : "";
-      return { personalNumber: s.personalNumber, name: s.name, mainStatus: isPres ? "נוכח" : "אינו נוכח", subStatus, notes };
+      records.push({ personalNumber: s.personalNumber, name: s.name, mainStatus: isPres ? "נוכח" : "אינו נוכח", subStatus, notes });
     });
-    if (!records.length) { toast("אין חיילים לשליחה", "err"); return; }
+    if (!records.length) { toast("עוד לא סומן אף חייל", "err"); return; }
 
-    const btn = document.getElementById("btnSubmitAtt");
-    setBtnBusy(btn, true, "שולח דיווח...");
-    const res = await apiCall({ action: "submit_attendance", framework: fw, reporterName: reporter, reportDate: rDate, records });
-    setBtnBusy(btn, false);
-    showBox("attStatusBox", res.message, isOk(res));
-    if (isOk(res)) invalidateSharedDB();
+    const send = async () => {
+      const btn = document.getElementById("btnSubmitAtt");
+      setBtnBusy(btn, true, "שולח דיווח...");
+      const res = await apiCall({ action: "submit_attendance", framework: fw, reporterName: reporter, reportDate: rDate, records });
+      setBtnBusy(btn, false);
+      if (!isOk(res)) { showBox("attStatusBox", `הדיווח לא נשמר: ${res.message || "שגיאה"}`, false); return; }
+      invalidateSharedDB();
+      attDirty = false;
+      showBox("attStatusBox", res.message, true);
+      if (currentScreen !== "attendance" || attFwShown !== fw) return;
+      // קוראים בחזרה מהשרת מה נשמר בפועל
+      await loadAndRenderAttendanceSoldiers(rDate, true);
+      if (currentScreen !== "attendance" || attFwShown !== fw || !attendanceSoldiers.length) return;
+      const ok = new Map(attendanceSoldiers.map(s => [s.personalNumber, s.mainStatus]));
+      const bad = records.filter(r => ok.get(r.personalNumber) !== r.mainStatus);
+      if (!bad.length) toast(`הדיווח של ${fw} ל-${rDate} נשמר`, "ok");
+      else showBox("attStatusBox", `הדיווח נשלח אבל לא נשמר עבור: ${bad.map(r => r.name).join(", ")}. יש לשלוח שוב.`, false);
+    };
+    if (skipped.length) confirmModal(`${skipped.length} חיילים לא סומנו`, `לא סומנו: ${skipped.join(", ")}. הם יישארו "לא דווח".`, "שלח בלעדיהם", send);
+    else send();
   }
 
   // ==========================================
@@ -4975,8 +5045,8 @@
     const db = await getSharedDB(true);
     if (!isOk(db)) { showBox("hcRepErr", db.message || "שגיאה בטעינה", false); return; }
     hideBox("hcRepErr");
-    const validDates = (db.dates || []).filter(Boolean);
-    if (validDates.length) document.getElementById("repPresDate").value = eurToIso(validDates[validDates.length - 1]);
+    document.getElementById("repPresDate").value = dateToIso(new Date());
+    renderPresCoverage();
     const fws = db.canonicalFrameworks || ALL_FRAMEWORKS;
     document.getElementById("repPresFw").innerHTML = '<option value="ALL">כלל הפלוגה</option>' + fws.map(fw => `<option value="${escapeHtml(fw)}">${escapeHtml(fw)}</option>`).join("");
     document.getElementById("repWpnFwSel").innerHTML = fws.map(fw => `<option value="${escapeHtml(fw)}">${escapeHtml(fw)}</option>`).join("");
@@ -5078,8 +5148,50 @@
     toast(`הועתקו ${n} מספרים אישיים ✓`, "ok");
   }
 
-  function generateHighCommandReport() {
+  // כל החיילים הפעילים מול מה שדווח לתאריך. מי שאין לו דיווח = "לא דווח", לא "אינו נוכח"
+  function presRows(db, eurDate) {
+    const col = (db.dates || []).lastIndexOf(eurDate), at = {};
+    db.names.forEach((nm, i) => { if (!(nm in at)) at[nm] = i; });
+    return (db.masterSoldiers || []).filter(s => s.isActive && s.name && !/^QA(\s|$)/i.test(s.name)).map(s => {
+      const i = at[s.name], has = col !== -1 && i !== undefined;
+      let st = has ? String(db.detailed[i][col] || "").trim() : ""; if (st === "-") st = "";
+      const pr = has ? String(db.presence[i][col] || "") : "";
+      return { nm: s.name, fw: normalizeFramework(s.framework), st, isP: pr === "V", rep: Boolean(st) || pr === "V" || pr === "X" };
+    });
+  }
+
+  function presMissing(rows) {
+    const by = {};
+    rows.forEach(r => { const f = by[r.fw] = by[r.fw] || { tot: 0, miss: [] }; f.tot++; if (!r.rep) f.miss.push(r.nm); });
+    return Object.keys(by).filter(f => by[f].miss.length)
+      .sort((a, b) => ALL_FRAMEWORKS.indexOf(a) - ALL_FRAMEWORKS.indexOf(b))
+      .map(f => by[f].miss.length === by[f].tot ? `${f} (כולם)` : `${f}: ${by[f].miss.join(", ")}`);
+  }
+
+  function renderPresCoverage() {
+    const iso = document.getElementById("repPresDate").value;
+    document.getElementById("hcRepOut").classList.add("hidden");
+    document.getElementById("hcDoh1Out").classList.add("hidden");
+    if (!sharedDB || !iso) { hideBox("repPresCover"); return; }
+    const eur = isoToEur(iso), day = iso === dateToIso(new Date()) ? "היום" : eur;
+    const rows = presRows(sharedDB, eur), miss = rows.filter(r => !r.rep).length;
+    if (!miss) showBox("repPresCover", `דווחה נוכחות מלאה ל${day === "היום" ? "" : "-"}${day}`, true);
+    else if (miss === rows.length) showBox("repPresCover", `לא דווחה נוכחות ל${day === "היום" ? "" : "-"}${day}`, false);
+    else showBox("repPresCover", `הנוכחות ל${day === "היום" ? "" : "-"}${day} חלקית. לא דווחו ${miss} מתוך ${rows.length}:\n${presMissing(rows).join("\n")}`, false);
+  }
+
+  async function generateHighCommandReport() {
     hideBox("hcRepErr");
+    if (repDomain !== "weapons") {
+      // דוח נוכחות תמיד מנתונים טריים
+      const btn = document.getElementById("btnHcGen");
+      setBtnBusy(btn, true, "מפיק דוח...");
+      const fresh = await getSharedDB(true);
+      setBtnBusy(btn, false);
+      if (currentScreen !== "reports") return;
+      if (!isOk(fresh)) { showBox("hcRepErr", fresh.message || "שגיאה בטעינה", false); return; }
+      renderPresCoverage();
+    }
     const db = sharedDB;
     if (!db) { showBox("hcRepErr", "הנתונים עדיין נטענים...", false); return; }
 
@@ -5115,7 +5227,8 @@
 
     const eurDate = isoToEur(document.getElementById("repPresDate").value);
     const colIdx = (db.dates || []).lastIndexOf(eurDate);
-    if (colIdx === -1) { showBox("hcRepErr", `לא נמצאו נתונים לתאריך ${eurDate} (מוצגים עד 90 ימים אחרונים)`, false); return; }
+    const rows = presRows(db, eurDate);
+    if (colIdx === -1 || !rows.some(r => r.rep)) { showBox("hcRepErr", `אין דיווחי נוכחות ל-${eurDate}, אז אין דוח להפיק (נשמרים 90 ימים אחרונים)`, false); return; }
 
     const rType = document.getElementById("repPresType").value, targetFw = document.getElementById("repPresFw").value;
     document.getElementById("hcDoh1Out").classList.add("hidden");
@@ -5124,18 +5237,13 @@
       document.getElementById("hcRepOut").classList.add("hidden");
       renderDoh1(db, colIdx, eurDate); return;
     }
-    const active = new Set(db.activeNames || []);
+    const picked = rows.filter(r => targetFw === "ALL" || r.fw === targetFw), notRep = picked.filter(r => !r.rep).map(r => r.nm);
+    const warn = notRep.length ? `❗ *הדוח לא שלם: ${notRep.length} מתוך ${picked.length} לא דווחו*\n\n` : "";
     let msg = "";
     if (rType === "detailed") {
-      msg = `*דוח שמי מפורט [${eurDate}]*\n\n`;
+      msg = `*דוח שמי מפורט [${eurDate}]*\n\n` + warn;
       (db.canonicalFrameworks || []).forEach(fw => {
-        if (targetFw !== "ALL" && fw !== targetFw) return;
-        const lines = [];
-        db.names.forEach((nm, i) => {
-          if (!active.has(nm) || normalizeFramework(db.frameworks[i]) !== fw) return;
-          const st = String(db.detailed[i][colIdx] || "לא דווח"), isP = String(db.presence[i][colIdx]) === "V";
-          lines.push(`• ${nm} - ${isP ? "נוכח" : "אינו נוכח"} (${st})`);
-        });
+        const lines = picked.filter(r => r.fw === fw).map(r => `• ${r.nm} - ${!r.rep ? "לא דווח" : (r.isP ? "נוכח" : "אינו נוכח") + (r.st ? ` (${r.st})` : "")}`);
         if (lines.length) msg += `📌 *${fw}*\n${lines.join("\n")}\n\n`;
       });
     } else {
@@ -5144,16 +5252,12 @@
       const PLATOONS_ONLY = ["מחלקה 1", "מחלקה 2", "מחלקה 3"];
       const byFw = {};
       let tot = 0, presS = 0, presC = 0, platS = 0, platC = 0, yam = 0, rel = 0;
-      const gims = [], vacs = [], others = [], notRep = [];
-      db.names.forEach((nm, i) => {
-        if (!active.has(nm)) return;
-        const fw = normalizeFramework(db.frameworks[i]);
-        if (targetFw !== "ALL" && fw !== targetFw) return;
+      const gims = [], vacs = [], others = [];
+      picked.forEach(({ nm, fw, st, isP, rep }) => {
         tot++;
         const f = byFw[fw] = byFw[fw] || { tot: 0, s: 0, c: 0 };
         f.tot++;
-        const st = String(db.detailed[i][colIdx] || "");
-        const isP = String(db.presence[i][colIdx]) === "V";
+        if (!rep) return;
         const isC = cmdrSet.has(nm);
         if (isP) {
           if (isC) { presC++; f.c++; } else { presS++; f.s++; }
@@ -5162,10 +5266,9 @@
         if (st.includes("שוחרר")) { rel++; return; }
         yam++;
         if (isP) return;
-        if (!st) notRep.push(nm);
-        else if (st.includes("גימלים") || st.includes("ג'") || st.includes("רפואי")) gims.push(nm);
+        if (st.includes("גימלים") || st.includes("ג'") || st.includes("רפואי")) gims.push(nm);
         else if (st.includes("חופשה")) vacs.push(nm);
-        else others.push(`${nm} (${st})`);
+        else others.push(st ? `${nm} (${st})` : nm);
       });
       const iso = document.getElementById("repPresDate").value;
       const fwLines = (db.canonicalFrameworks || Object.keys(byFw)).filter(fw => byFw[fw])
@@ -5174,17 +5277,18 @@
       if (gims.length) excLines.push(`• גימלים / רפואי (${gims.length}): ${gims.join(", ")}`);
       if (vacs.length) excLines.push(`• חופשות (${vacs.length}): ${vacs.join(", ")}`);
       if (others.length) excLines.push(`• אחר (${others.length}): ${others.join(", ")}`);
-      if (notRep.length) excLines.push(`• לא דווחו (${notRep.length}): ${notRep.join(", ")}`);
-      msg = `*דוח נוכחות ${targetFw === "ALL" ? "פלוגתי" : "- " + targetFw} - ${isoToEur(iso)}*\n\n` +
+      msg = `*דוח נוכחות ${targetFw === "ALL" ? "פלוגתי" : "- " + targetFw} - ${isoToEur(iso)}*\n\n` + warn +
         `📊 *תמונת מצב כללית:*\n` +
         `• סה"כ רשומים: ${tot}\n` +
         `• נוכחים בפועל: ${presS}+${presC} (סה"כ ${presS + presC})\n` +
         (targetFw === "ALL" ? `• נוכחים בפועל - מחלקות: ${platS}+${platC} (סה"כ ${platS + platC})\n` : "") +
+        (notRep.length ? `• לא דווחו: ${notRep.length}\n` : "") +
         `• זכאי ימ"מ: ${yam}\n` +
         `• משוחררים משמ"פ: ${rel}\n\n` +
         `📋 *פילוח לפי מחלקות (נוכחים / רשומים):*\n${fwLines.join("\n")}\n` +
         `_(לוחמים+מפקדים / רשומים)_\n\n` +
-        `⚠️ *חריגים והיעדרויות:*\n${excLines.join("\n") || "• אין"}`;
+        `⚠️ *חריגים והיעדרויות:*\n${excLines.join("\n") || "• אין"}` +
+        (notRep.length ? `\n\n❗ *לא דווחו (${notRep.length}):*\n${presMissing(picked).map(x => "• " + x).join("\n")}` : "");
     }
     document.getElementById("hcRepText").value = msg;
     document.getElementById("hcRepOut").classList.remove("hidden");
