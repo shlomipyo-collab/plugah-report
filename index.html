@@ -4334,10 +4334,8 @@
   }
   function gearReqHtml() {
     const CH = { "ממתין": "warn", "נחתם": "ok", "נדחה": "bad", "בוטל": "mute" };
-    // סמל מקבל כציוד מחלקתי. חייל מקבל על שמו (חופ"ל בלבד)
-    const sg = new Set(gearData.sergeants.map(s => s.key)), to = gearData.canMedic
-      ? `<label>למי:</label><select id="gearTo"><option value="">-- בחר סמל או חייל --</option><optgroup label="סמלים">${gearOpts(gearData.sergeants, "", "").replace(/^<option value=""><\/option>/, "")}</optgroup><optgroup label="חיילים">${gearOpts(gearData.people.filter(s => !sg.has(s.key) && s.key !== gearData.meKey), "", "").replace(/^<option value=""><\/option>/, "")}</optgroup></select>`
-      : `<label>לאיזה סמל:</label><select id="gearTo">${gearOpts(gearData.sergeants, "", "-- בחר סמל --")}</select>`;
+    // סמל מקבל כציוד מחלקתי. חייל מקבל על שמו
+    const sg = new Set(gearData.sergeants.map(s => s.key)), to = `<label>למי:</label><select id="gearTo"><option value="">-- בחר סמל או חייל --</option><optgroup label="סמלים">${gearOpts(gearData.sergeants, "", "").replace(/^<option value=""><\/option>/, "")}</optgroup><optgroup label="חיילים">${gearOpts(gearData.people.filter(s => !sg.has(s.key) && s.key !== gearData.meKey), "", "").replace(/^<option value=""><\/option>/, "")}</optgroup></select>`;
     return `${to}
       <label>ציוד לחתימה:</label>${gearForm("gearReqRows", "sign")}
       <input type="text" id="gearReqNote" placeholder="הערה (לא חובה)">
