@@ -2335,10 +2335,10 @@
   function isPlainSoldier() {
     const p = (currentUser && currentUser.permissions) || {};
     return !(p.shavzakon || p.attendanceReport || p.shavzakBuild || p.shavzakPlatoon || p.shavzakOfficers || p.shavzakFinalApproval ||
-      p.maflagReturns || p.reportsCenter || p.adminPanel || p.reservePlan || p.commsReports || p.hamal || p.platoonGear);
+      p.maflagReturns || p.reportsCenter || p.adminPanel || p.reservePlan || p.commsReports || p.hamal || p.platoonGear || p.gearMedic);
   }
   // ליונטים: מוצג למפקדים/חמ"ל כשהמודול מופעל; למשק"ש ולשלומי תמיד (כדי להכין את המצבה מראש)
-  function canGear() { const p = (currentUser && currentUser.permissions) || {}; return Boolean(p.platoonGear || p.maflagReturns); }
+  function canGear() { const p = (currentUser && currentUser.permissions) || {}; return Boolean(p.platoonGear || p.maflagReturns || p.gearMedic); }
   function canLionet() {
     const p = (currentUser && currentUser.permissions) || {};
     const on = Boolean(currentUser && currentUser.features && currentUser.features.lionet);
@@ -2594,7 +2594,7 @@
       { show: canMandatory(), icon: "", title: "תכני חובה", desc: mcAll() ? "כל הפלוגה" : currentUser.framework, key: "mandatory" },
       { show: Boolean(perms.attendanceReport), icon: "", title: "נוכחות", desc: perms.attendanceAllCompany ? "כל הפלוגה" : (perms.allowedAttendanceFrameworks || []).join(", "), key: "attendance" },
       { show: Boolean(perms.maflagReturns), icon: "", title: "זיכויים", desc: "ציוד ודוחות", key: "maflag" },
-      { show: canGear(), icon: "", title: perms.maflagReturns ? "ציוד פלוגה" : "ציוד מחלקתי", desc: perms.maflagReturns ? "מלאי, סמלים ודרישות" : "חתימה והחתמת חיילים", key: "gear" },
+      { show: canGear(), icon: "", title: perms.maflagReturns || perms.gearMedic ? "ציוד פלוגה" : "ציוד מחלקתי", desc: perms.maflagReturns ? "מלאי, סמלים ודרישות" : "חתימה והחתמת חיילים", key: "gear" },
       { show: canLionet(), icon: "", title: "ליונט", desc: "דיווח יומי", key: "lionet" },
       { show: Boolean(perms.commsReports || perms.adminPanel), icon: "", title: "דוח קשרים", desc: "מיקום ותנועות", key: "radio_report" },
       { show: Boolean(perms.commsReports || perms.adminPanel), icon: "", title: "דוח ליונטים", desc: "דיווח יומי ומצבה", key: "lionet_report" },
@@ -4211,10 +4211,11 @@
     if (!isOk(res)) { document.getElementById("gearBody").innerHTML = ""; showBox("gearStatus", res.message || "שגיאה בטעינה", false); return; }
     gearData = res;
     const tabs = [];
-    if (res.canManage) tabs.push(["stock", "ציוד פלוגה"], ["sgt", "סמלים"], ["req", "דרישות"]);
+    if (res.canManage) tabs.push(["stock", "ציוד פלוגה"], ["sgt", "סמלים"], ["req", "החתמה"]);
+    else if (res.canMedic) tabs.push(["stock", "חתום עליי"], ["req", "החתמה"]);
     if (res.canPlatoon) tabs.push(["mine", "ציוד מחלקתי"]);
     if (!tabs.some(t => t[0] === gearTab)) gearTab = tabs[0][0];
-    document.getElementById("gearTitle").textContent = res.canManage ? "ציוד פלוגה" : "ציוד מחלקתי";
+    document.getElementById("gearTitle").textContent = res.canManage || res.canMedic ? "ציוד פלוגה" : "ציוד מחלקתי";
     document.getElementById("gearTabs").innerHTML = tabs.length > 1 ? tabs.map(t => `<button type="button" data-t="${t[0]}" onclick="gearGo('${t[0]}')">${escapeHtml(t[1])}</button>`).join("") : "";
     gearRender();
   }
@@ -4247,7 +4248,7 @@
     let pick;
     if (kind === "add") pick = `<input type="text" class="g-item" list="gearNames" placeholder="שם הפריט">`;
     else if (kind === "issue") pick = `<select class="g-item"><option value="">-- בחר פריט --</option>${gearData.mine.filter(h => h.qty > h.waiting).map(h => `<option value="${escapeHtml(h.id)}">${escapeHtml(h.item)}${h.serial ? " מס' " + escapeHtml(h.serial) : ""} (יש ${h.qty - h.waiting})</option>`).join("")}</select>`;
-    else pick = `<select class="g-item" onchange="this.nextElementSibling.classList.toggle('hidden', this.value!=='OTHER_CUSTOM')"><option value="">-- בחר פריט --</option>${gearData.summary.filter(m => m.inStock).map(m => `<option value="${escapeHtml(m.item)}">${escapeHtml(m.item)} (נשאר ${m.left})</option>`).join("")}<option value="OTHER_CUSTOM">פריט אחר</option></select><input type="text" class="g-other hidden" placeholder="שם הפריט">`;
+    else pick = `<select class="g-item" onchange="this.nextElementSibling.classList.toggle('hidden', this.value!=='OTHER_CUSTOM')"><option value="">-- בחר פריט --</option>${(id === "gearReqRows" ? gearVisible() : gearData.summary.filter(m => m.inStock)).map(m => `<option value="${escapeHtml(m.item)}">${escapeHtml(m.item)} (נשאר ${m.left})</option>`).join("")}${id === "gearReqRows" && !gearData.canManage ? "" : '<option value="OTHER_CUSTOM">פריט אחר</option>'}</select><input type="text" class="g-other hidden" placeholder="שם הפריט">`;
     div.innerHTML = `${pick}<div class="gear-line"><input type="number" class="g-qty" value="1" min="1" inputmode="numeric" aria-label="כמות">${kind === "issue" ? "" : `<input type="text" class="g-serial" placeholder="מס' סידורי (לא חובה)">`}<button type="button" class="btn-trash" aria-label="הסר" onclick="this.closest('.gear-row').remove()">✕</button></div>`;
     box.appendChild(div);
   }
@@ -4274,24 +4275,26 @@
     if (over.length) confirmModal("יותר ממה שיש במלאי", over.join("\n"), okText, next); else next();
   }
 
-  // --- מפל"ג: ציוד פלוגה ---
+  // --- מפל"ג וחופ"ל: ציוד פלוגה ---
+  // חופ"ל רואה רק פריטים שהוא חתום עליהם
+  function gearVisible() { const mine = new Set((gearData.stock || []).map(s => gearCanon(s.item))); return gearData.summary.filter(m => m.inStock && (gearData.canManage || mine.has(gearCanon(m.item)))); }
   function gearStockHtml() {
-    const sum = gearData.summary, extra = sum.filter(m => !m.inStock && m.sergeants);
+    const all = gearData.canManage, sum = gearVisible(), extra = all ? gearData.summary.filter(m => !m.inStock && m.sergeants) : [];
     const names = [...new Set([...gearData.stock.map(s => s.item), ...gearData.tools])];
-    const rows = sum.filter(m => m.inStock).map(m => `<details class="item-box"><summary class="gear-sum"><span><b>${escapeHtml(m.item)}</b><span class="mc-muted" style="display:block;">חתום: ${escapeHtml([...new Set(gearData.stock.filter(s => gearCanon(s.item) === gearCanon(m.item)).map(s => s.signer || "חסר"))].join(", "))}</span></span><span class="chip ${m.left < 0 ? "bad" : "ok"}">נשאר ${m.left}</span></summary>
+    const rows = sum.map(m => `<details class="item-box"><summary class="gear-sum"><span><b>${escapeHtml(m.item)}</b><span class="mc-muted" style="display:block;">חתום: ${escapeHtml([...new Set(gearData.stock.filter(s => gearCanon(s.item) === gearCanon(m.item)).map(s => s.signer || "חסר"))].join(", "))}</span></span><span class="chip ${m.left < 0 ? "bad" : "ok"}">נשאר ${m.left}</span></summary>
       <div class="mc-muted">סה"כ ${m.total} · סמלים ${m.sergeants} · חיילים ${m.soldiers}</div>
       ${gearData.stock.filter(s => gearCanon(s.item) === gearCanon(m.item)).map(s => `<div class="gear-li"><div>${s.qty} יח'${gearSer(s.serial)}<div class="mc-muted">חתום: ${escapeHtml(s.signer || "חסר")}${s.signerOk ? "" : ' <span class="chip bad">לא ברשימת הפעילים</span>'}${s.note ? " · " + escapeHtml(s.note) : ""}</div></div><button type="button" class="btn-mini" onclick="gearEdit('${s.id}')">עריכה</button></div><div id="gEd_${s.id}"></div>`).join("")}</details>`).join("");
     return `<datalist id="gearNames">${names.map(n => `<option value="${escapeHtml(n)}"></option>`).join("")}</datalist>
-      <details class="gear-add"${rows ? "" : " open"}><summary>הוספת ציוד</summary>
-        <label>מי חתום על הציוד:</label><select id="gearSigner">${gearOpts(gearData.people, gearData.meKey, "-- בחר חותם --")}</select>
+      <details class="gear-add"${rows ? "" : " open"}><summary>${all ? "הוספת ציוד" : "חתימה על ציוד"}</summary>
+        ${all ? `<label>מי חתום על הציוד:</label><select id="gearSigner">${gearOpts(gearData.people, gearData.meKey, "-- בחר חותם --")}</select>` : ""}
         <label>פריטים:</label>${gearForm("gearAddRows", "add")}
         <input type="text" id="gearAddNote" placeholder="הערה (לא חובה)">
-        <button type="button" class="btn-action btn-success" onclick="gearAddSave(this)">הוסף לציוד הפלוגה</button></details>
-      <div class="home-sec">מה הפלוגה חתומה</div>${rows || '<div class="mc-muted">עדיין לא נוסף ציוד.</div>'}
+        <button type="button" class="btn-action btn-success" onclick="gearAddSave(this)">${all ? "הוסף לציוד הפלוגה" : "חתום על הציוד"}</button></details>
+      <div class="home-sec">${all ? "מה הפלוגה חתומה" : "חתום עליי"}</div>${rows || '<div class="mc-muted">עדיין לא נוסף ציוד.</div>'}
       ${extra.length ? `<div class="mc-sec">חתום על סמלים ולא רשום בפלוגה</div>${extra.map(m => `<div class="item-box">${escapeHtml(m.item)} · ${m.sergeants}</div>`).join("")}` : ""}`;
   }
   function gearAddSave(btn) {
-    const signerKey = document.getElementById("gearSigner").value;
+    const signerKey = gearData.canManage ? document.getElementById("gearSigner").value : gearData.meKey;
     if (!signerKey) { toast("חובה לבחור מי חתום על הציוד", "err"); return; }
     const items = gearRowsRead("gearAddRows");
     if (items) gearDo({ action: "gear_stock_add", signerKey, items, note: document.getElementById("gearAddNote").value }, btn);
@@ -4299,7 +4302,7 @@
   function gearEdit(id) {
     const s = gearData.stock.find(x => x.id === id), box = document.getElementById("gEd_" + id);
     if (box.innerHTML) { box.innerHTML = ""; return; }
-    box.innerHTML = `<label>חתום:</label><select class="ge-signer">${gearOpts(gearData.people, s.signerKey, "-- בחר חותם --")}</select>
+    box.innerHTML = `<label>חתום:</label><select class="ge-signer"${gearData.canManage ? "" : " disabled"}>${gearOpts(gearData.people, s.signerKey, "-- בחר חותם --")}</select>
       <label>כמות (0 = הסרה מהמלאי):</label><input type="number" class="ge-qty" min="0" value="${s.qty}">
       <label>מספר סידורי:</label><input type="text" class="ge-serial" value="${escapeHtml(s.serial)}">
       <label>הערה:</label><input type="text" class="ge-note" value="${escapeHtml(s.note)}">
@@ -4331,15 +4334,19 @@
   }
   function gearReqHtml() {
     const CH = { "ממתין": "warn", "נחתם": "ok", "נדחה": "bad", "בוטל": "mute" };
-    return `<label>לאיזה סמל:</label><select id="gearTo">${gearOpts(gearData.sergeants, "", "-- בחר סמל --")}</select>
+    // סמל מקבל כציוד מחלקתי. חייל מקבל על שמו (חופ"ל בלבד)
+    const sg = new Set(gearData.sergeants.map(s => s.key)), to = gearData.canMedic
+      ? `<label>למי:</label><select id="gearTo"><option value="">-- בחר סמל או חייל --</option><optgroup label="סמלים">${gearOpts(gearData.sergeants, "", "").replace(/^<option value=""><\/option>/, "")}</optgroup><optgroup label="חיילים">${gearOpts(gearData.people.filter(s => !sg.has(s.key) && s.key !== gearData.meKey), "", "").replace(/^<option value=""><\/option>/, "")}</optgroup></select>`
+      : `<label>לאיזה סמל:</label><select id="gearTo">${gearOpts(gearData.sergeants, "", "-- בחר סמל --")}</select>`;
+    return `${to}
       <label>ציוד לחתימה:</label>${gearForm("gearReqRows", "sign")}
       <input type="text" id="gearReqNote" placeholder="הערה (לא חובה)">
       <button type="button" class="btn-action btn-success" onclick="gearReqSend(this)">שלח לחתימה</button>
-      <div class="home-sec">דרישות שנשלחו</div>` + (gearData.requests.length ? gearData.requests.map(r => `<div class="item-box"><div class="gear-sum"><b>${escapeHtml(r.to)}</b><span class="chip ${CH[r.status] || "mute"}">${escapeHtml(r.status)}</span></div><div>${escapeHtml(gearItemsTxt(r.items))}</div><div class="mc-muted">${escapeHtml(r.from)}, ${fmtTime(r.at)}${r.note ? " · " + escapeHtml(r.note) : ""}</div>${r.status === "ממתין" ? `<button type="button" class="btn-mini danger" onclick="gearDo({action:'gear_cancel',id:'${r.id}'}, this)">בטל דרישה</button>` : ""}</div>`).join("") : '<div class="mc-muted">עדיין לא נשלחו דרישות.</div>');
+      <div class="home-sec">נשלח לחתימה</div>` + (gearData.requests.length ? gearData.requests.map(r => `<div class="item-box"><div class="gear-sum"><b>${escapeHtml(r.to)}</b><span class="chip ${CH[r.status] || "mute"}">${escapeHtml(r.status)}</span></div><div>${escapeHtml(gearItemsTxt(r.items))}</div><div class="mc-muted">${escapeHtml(r.from)}, ${fmtTime(r.at)}${r.note ? " · " + escapeHtml(r.note) : ""}</div>${r.status === "ממתין" ? `<button type="button" class="btn-mini danger" onclick="gearDo({action:'gear_cancel',id:'${r.id}'}, this)">בטל דרישה</button>` : ""}${r.status === "נחתם" && r.type === "חייל" && r.mine ? r.items.map((x, i) => { const n = x.qty - (x.back || 0); return n > 0 ? `<div class="gear-li"><div>${escapeHtml(x.item)} x${n}</div>${gearQtyBtn(`gearBack('${r.id}', ${i}, ${n}, this)`, n, "הוחזר")}</div>` : ""; }).join("") : ""}</div>`).join("") : '<div class="mc-muted">עדיין לא נשלח כלום.</div>');
   }
   function gearReqSend(btn) {
     const toKey = document.getElementById("gearTo").value;
-    if (!toKey) { toast("נא לבחור סמל", "err"); return; }
+    if (!toKey) { toast("נא לבחור מי מקבל", "err"); return; }
     const items = gearRowsRead("gearReqRows"), note = document.getElementById("gearReqNote").value;
     if (items) gearOverCheck(items, "שלח בכל זאת", () => gearDo({ action: "gear_request", toKey, items, note }, btn));
   }
@@ -4384,7 +4391,7 @@
   }
   function gearBack(id, index, max, btn) {
     const qty = gearQtyOf(btn, max);
-    if (qty) confirmModal("החזרת ציוד", `החייל החזיר לך ${qty}? הציוד יירד ממנו ויחזור אליך.`, "הוחזר", () => gearDo({ action: "gear_back", id, index, qty }, btn));
+    if (qty) confirmModal("החזרת ציוד", `החייל החזיר ${qty}? הציוד יירד ממנו${gearTab === "mine" ? " ויחזור אליך" : " ויחזור למלאי הפלוגה"}.`, "הוחזר", () => gearDo({ action: "gear_back", id, index, qty }, btn));
   }
 
   // ==========================================
