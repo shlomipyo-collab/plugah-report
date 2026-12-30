@@ -4212,7 +4212,7 @@
     gearData = res;
     const tabs = [];
     if (res.canManage) tabs.push(["stock", "ציוד פלוגה"], ["sgt", "סמלים וקצינים"], ["req", "החתמה"]);
-    else if (res.canMedic) tabs.push(["stock", "חתום עליי"], ["req", "החתמה"]);
+    else if (res.canMedic) tabs.push(["stock", "מלאי רפואי"], ["req", "החתמה"]);
     if (res.canPlatoon) tabs.push(["mine", "ציוד מחלקתי"]);
     if (!tabs.some(t => t[0] === gearTab)) gearTab = tabs[0][0];
     document.getElementById("gearTitle").textContent = res.canManage || res.canMedic ? "ציוד פלוגה" : "ציוד מחלקתי";
@@ -4290,7 +4290,7 @@
         <label>פריטים:</label>${gearForm("gearAddRows", "add")}
         <input type="text" id="gearAddNote" placeholder="הערה (לא חובה)">
         <button type="button" class="btn-action btn-success" onclick="gearAddSave(this)">${all ? "הוסף לציוד הפלוגה" : "חתום על הציוד"}</button></details>
-      <div class="home-sec">${all ? "מה הפלוגה חתומה" : "חתום עליי"}</div>${rows || '<div class="mc-muted">עדיין לא נוסף ציוד.</div>'}
+      <div class="home-sec">${all ? "מה הפלוגה חתומה" : "המלאי הרפואי"}</div>${rows || '<div class="mc-muted">עדיין לא נוסף ציוד.</div>'}
       ${extra.length ? `<div class="mc-sec">חתום על סמלים וקצינים ולא רשום בפלוגה</div>${extra.map(m => `<div class="item-box">${escapeHtml(m.item)} · ${m.sergeants}</div>`).join("")}` : ""}`;
   }
   function gearAddSave(btn) {
