@@ -556,6 +556,14 @@
     </div>
   </div>
 
+  <div id="farmAskModal" class="modal-overlay hidden">
+    <div class="modal-box">
+      <h3 style="margin:0 0 4px;color:var(--olive);">איזו מחלקה בחווה 5?</h3>
+      <p class="mc-muted" id="farmAskSub" style="margin:0 0 14px;"></p>
+      <div id="farmAskBtns"></div>
+    </div>
+  </div>
+
   <!-- מודאל תמונת שבצ"ק -->
   <div id="shvImageModal" class="modal-overlay hidden">
     <div class="modal-box" style="max-width:min(1100px,96vw);max-height:92vh;overflow:auto;">
@@ -1140,9 +1148,8 @@
     <div id="shvStage1Wrap" class="hidden">
       <div class="shv-workspace-grid">
         <div class="shv-pool-panel">
-          <h3 style="margin:0 0 6px;font-size:1.05rem;color:var(--olive);">מצבת נוכחים לשבצ"ק</h3>
+          <h3 style="margin:0 0 6px;font-size:1.05rem;color:var(--olive);">מצבה וחלוקה</h3>
           <div id="shvSummaryTableContainer"></div>
-          <div id="shvDemandSummary" style="margin-top:12px;"></div>
         </div>
         <div class="card">
           <h2>חלוקת משימות למחלקות</h2>
@@ -2335,10 +2342,10 @@
   function isPlainSoldier() {
     const p = (currentUser && currentUser.permissions) || {};
     return !(p.shavzakon || p.attendanceReport || p.shavzakBuild || p.shavzakPlatoon || p.shavzakOfficers || p.shavzakFinalApproval ||
-      p.maflagReturns || p.reportsCenter || p.adminPanel || p.reservePlan || p.commsReports || p.hamal || p.platoonGear || p.gearMedic);
+      p.maflagReturns || p.reportsCenter || p.adminPanel || p.reservePlan || p.commsReports || p.hamal || p.platoonGear || p.gearMedic || p.gearBunker);
   }
   // ליונטים: מוצג למפקדים/חמ"ל כשהמודול מופעל; למשק"ש ולשלומי תמיד (כדי להכין את המצבה מראש)
-  function canGear() { const p = (currentUser && currentUser.permissions) || {}; return Boolean(p.platoonGear || p.maflagReturns || p.gearMedic); }
+  function canGear() { const p = (currentUser && currentUser.permissions) || {}; return Boolean(p.platoonGear || p.maflagReturns || p.gearMedic || p.gearBunker); }
   function canLionet() {
     const p = (currentUser && currentUser.permissions) || {};
     const on = Boolean(currentUser && currentUser.features && currentUser.features.lionet);
@@ -2594,7 +2601,7 @@
       { show: canMandatory(), icon: "", title: "תכני חובה", desc: mcAll() ? "כל הפלוגה" : currentUser.framework, key: "mandatory" },
       { show: Boolean(perms.attendanceReport), icon: "", title: "נוכחות", desc: perms.attendanceAllCompany ? "כל הפלוגה" : (perms.allowedAttendanceFrameworks || []).join(", "), key: "attendance" },
       { show: Boolean(perms.maflagReturns), icon: "", title: "זיכויים", desc: "ציוד ודוחות", key: "maflag" },
-      { show: canGear(), icon: "", title: perms.maflagReturns || perms.gearMedic ? "ציוד פלוגה" : "ציוד מחלקתי", desc: perms.maflagReturns ? "מלאי והחתמות" : "חתימה והחתמת חיילים", key: "gear" },
+      { show: canGear(), icon: "", title: perms.maflagReturns || perms.gearMedic ? "ציוד פלוגה" : perms.gearBunker ? "ציוד בונקר" : "ציוד מחלקתי", desc: perms.maflagReturns ? "מלאי והחתמות" : "חתימה והחתמת חיילים", key: "gear" },
       { show: canLionet(), icon: "", title: "ליונט", desc: "דיווח יומי", key: "lionet" },
       { show: Boolean(perms.commsReports || perms.adminPanel), icon: "", title: "דוח קשרים", desc: "מיקום ותנועות", key: "radio_report" },
       { show: Boolean(perms.commsReports || perms.adminPanel), icon: "", title: "דוח ליונטים", desc: "דיווח יומי ומצבה", key: "lionet_report" },
@@ -3047,8 +3054,11 @@
   function shvTabReachable(t, stage) {
     if (stage == null) return false;
     // פיקוד עליון / שלומי: יכולים לעבור לשלב 3 גם לפני שכל המחלקות הגישו
-    if (t === 3 && stage >= 2 && (currentUser.permissions || {}).shavzakFinalApproval) return true;
-    if (t === 1) return stage >= 1 && stage <= 3;
+    const top = (currentUser.permissions || {}).shavzakFinalApproval;
+    if (t === 3 && stage >= 2 && top) return true;
+    // שלב 0 = המשימות חולקו, וממתינים לדיווח נוכחות של המחלקות
+    if (t === 2 && stage === 0 && top) return true;
+    if (t === 1) return stage <= 3;
     if (t === 2) return stage >= 2;
     if (t === 3) return stage >= 3;
     return stage >= 4;
@@ -3064,7 +3074,7 @@
   function renderShvSteps() {
     document.getElementById("shvSteps").innerHTML = SHV_STEPS.map(st => {
       const ok = shvTabAllowed(st.n) && shvTabReachable(st.n, shvStage);
-      const cls = [st.n === shvTabShown ? "active" : "", st.n === shvStage ? "now" : "", shvStage > st.n ? "done" : ""].join(" ");
+      const cls = [st.n === shvTabShown ? "active" : "", st.n === shvStage ? "now" : "", shvStage > st.n || (shvStage === 0 && st.n === 1) ? "done" : ""].join(" ");
       return `<button type="button" class="shv-step ${cls}" ${ok ? "" : "disabled"} onclick="pickShvTab(${st.n})"><b>${st.n}</b><span>${st.t}</span></button>`;
     }).join("");
   }
@@ -3078,9 +3088,10 @@
     let t = "", sub = "", btn = "";
     const stage = res.stage;
     if (stage === 0) {
-      t = "ממתין לסיום דיווח כ\"א";
+      t = "המשימות חולקו. ממתין לדיווח נוכחות";
       const m = res.missingAttendanceFrameworks || [];
       if (m.length) sub = `טרם דיווחו: ${m.join(", ")}`;
+      if (p.shavzakOfficers) btn = `<div class="btn-row"><button type="button" class="btn-action btn-secondary" onclick="pickShvTab(1)">עריכת החלוקה</button>${p.shavzakFinalApproval ? `<button type="button" class="btn-action btn-primary" onclick="pickShvTab(2)">המשך לשיבוץ</button>` : ""}</div>`;
     } else if (stage === 1) {
       t = "ממתין לחלוקה למחלקות";
     } else if (stage === 3) {
@@ -3093,7 +3104,7 @@
       if (p.shavzakOfficers && (hasMine || p.shavzakFinalApproval)) btn = `<button type="button" class="btn-action btn-secondary" onclick="pickShvTab(2)">עריכה</button>`;
     } else if (stage === 5) {
       t = `שבצ"ק לתאריך ${shvShort(res.targetDate)} מוכן`;
-      sub = "לבניית שבצ\"ק נוסף, יש לסיים דיווח כ\"א";
+
     }
     gate.innerHTML = `<div class="g-t">${escapeHtml(t)}</div>${sub ? `<div class="g-s">${escapeHtml(sub)}</div>` : ""}${btn}`;
     gate.classList.remove("hidden");
@@ -3147,14 +3158,8 @@
     // לשונית 1: חלוקה למחלקות
     if (tab === 1) {
       document.getElementById("shvStage1Wrap").classList.remove("hidden");
-      const unrep = res.unreportedSoldiers || [];
-      if (missing.length || unrep.length) {
-        const byFw = {};
-        unrep.forEach(u => { byFw[u.framework] = (byFw[u.framework] || 0) + 1; });
-        setBanner("shvStageStatusBanner", `שים לב - נוכחות לתאריך ${res.targetDate} לא דווחה במלואה: ` +
-          Object.keys(byFw).map(fw => `${fw} (${byFw[fw]} חיילים)`).join(", "));
-      }
-      renderStage1SummaryTable(res.frameworkSummary || []);
+      if (missing.length) setBanner("shvStageStatusBanner", `טרם דיווחו נוכחות: ${missing.join(", ")}. אפשר לחלק משימות כבר עכשיו, לפי הדיווח האחרון.`);
+      shvStage1Summary = res.frameworkSummary || [];
       await renderStage1TasksList(res.rows || []);
       return;
     }
@@ -3212,31 +3217,119 @@
   let shvStage1Summary = [];
   let shvSkelPlatoons = [];
 
-  function renderStage1SummaryTable(summaryList) {
-    let totS = 0, totC = 0, totA = 0;
-    const rowsHtml = summaryList.map(item => {
-      totS += item.soldiersCount; totC += item.cmdrsCount; totA += item.totalCount;
-      return `<tr><td style="font-weight:bold;color:var(--ink);">${escapeHtml(item.framework)}</td><td>${item.soldiersCount}</td><td>${item.cmdrsCount}</td><td style="font-weight:bold;color:var(--olive);">${item.totalCount}</td></tr>`;
-    }).join("");
-    document.getElementById("shvSummaryTableContainer").innerHTML = `<table class="summary-table">
-      <thead><tr><th>מסגרת</th><th>חיילים</th><th>מפקדים</th><th>סה"כ</th></tr></thead>
-      <tbody>${rowsHtml}<tr style="background:var(--surface-sunken);font-weight:bold;color:var(--warn);"><td>סה"כ</td><td>${totS}</td><td>${totC}</td><td>${totA}</td></tr></tbody>
-    </table>`;
-    shvStage1Summary = summaryList;
+  let shvFarmTask = "חווה 5", shvLastSplit = null;
+  let shvFarmPick = null; // { date, fw } - כדי לא לשאול פעמיים על אותו תאריך
+  const SHV_FARM_PEOPLE = 12;  // כמה חיילים יורדים מהמצבה של המחלקה שבחווה 5
+  const shvPeople = sh => sh.reqCmdrs + sh.reqSoldiers;
+  const isFarmShift = sh => cleanHebrewText(sh.taskName) === shvFarmTask;
+  function shvFarmFw() { const i = shvSkeletonShifts.findIndex(isFarmShift); return i === -1 ? "" : shvSkelPlatoons[i]; }
+
+  // כמה חיילים בכל מסגרת נכנסים לחלוקה: מגויסים (נוכחים + חופשה), ובמחלקה שבחווה 5 פחות 12
+  function shvWeights(farmFw) {
+    const w = {};
+    SHAVZAK_PLATOONS.forEach(p => {
+      const s = shvStage1Summary.find(x => x.framework === p) || {};
+      w[p] = Math.max(0, (s.mobilized || 0) - (p === farmFw ? SHV_FARM_PEOPLE : 0));
+    });
+    return w;
+  }
+  // שעות עבודה בכל מסגרת (חיילים x שעות), בלי חווה 5
+  function shvLoads() {
+    const out = {};
+    SHAVZAK_PLATOONS.forEach(p => { out[p] = { hours: 0, peak: 0, items: [] }; });
+    shvSkeletonShifts.forEach((sh, i) => {
+      const r = shiftRange(sh.hoursLabel), o = out[shvSkelPlatoons[i]];
+      if (!r || !o) return;
+      if (!isFarmShift(sh)) o.hours += shvPeople(sh) * (r.e - r.s) / 60;
+      o.items.push({ r, n: shvPeople(sh) });
+    });
+    Object.values(out).forEach(o => { o.peak = Math.max(0, ...o.items.map(a => o.items.reduce((n, b) => n + (b.r.s <= a.r.s && a.r.s < b.r.e ? b.n : 0), 0))); });
+    return out;
+  }
+
+  // חלוקה הוגנת: אותן שעות לכל חייל בכל מסגרת, ואחר כך גם אותן שעות לילה.
+  // בין חלוקות דומות מעדיפים לא לחזור על המשמרות של אתמול
+  function suggestSplit(farmFw) {
+    const w = shvWeights(farmFw), fws = SHAVZAK_PLATOONS.filter(p => w[p] > 0);
+    const out = shvSkeletonShifts.map(sh => isFarmShift(sh) ? farmFw : (fws[0] || "מחלקה 1"));
+    if (fws.length < 2) return out;
+    const NIGHT = { s: 1320, e: 1800 }, last = (shvLastSplit && shvLastSplit.yesterday) || {};
+    const items = shvSkeletonShifts.map((sh, i) => {
+      const r = shiftRange(sh.hoursLabel) || { s: 0, e: 0 }, n = shvPeople(sh);
+      return { i, r, n, h: n * (r.e - r.s) / 60, night: n * Math.max(0, Math.min(r.e, NIGHT.e) - Math.max(r.s, NIGHT.s)) / 60, last: last[`${sh.taskName}__${sh.shiftNumber}`] };
+    }).filter(x => !isFarmShift(shvSkeletonShifts[x.i])).sort((a, b) => b.h - a.h || a.i - b.i);
+    const W = fws.reduce((n, p) => n + w[p], 0), avgH = items.reduce((n, x) => n + x.h, 0) / W, avgN = items.reduce((n, x) => n + x.night, 0) / W;
+    const cost = at => {
+      let c = 0;
+      fws.forEach((p, k) => {
+        const mine = items.filter((x, j) => at[j] === k);
+        c += w[p] * Math.pow(mine.reduce((n, x) => n + x.h, 0) / w[p] - avgH, 2);
+        c += 0.5 * w[p] * Math.pow(mine.reduce((n, x) => n + x.night, 0) / w[p] - avgN, 2);
+        // לא יותר אנשים בו זמנית ממה שיש
+        mine.forEach(a => { const busy = mine.reduce((n, b) => n + (b.r.s <= a.r.s && a.r.s < b.r.e ? b.n : 0), 0); if (busy > w[p]) c += 1000 * (busy - w[p]); });
+        c += 0.05 * mine.filter(x => x.last === p).length;
+      });
+      return c;
+    };
+    let best = null, bestC = Infinity;
+    for (let start = 0; start < fws.length; start++) {
+      const at = [], load = fws.map(() => 0);
+      items.forEach((x, j) => {
+        let k = 0, v = Infinity;
+        fws.forEach((p, q) => { const o = (q + start) % fws.length, l = (load[o] + x.h) / w[fws[o]]; if (l < v - 1e-9) { v = l; k = o; } });
+        at[j] = k; load[k] += x.h;
+      });
+      let cur = cost(at);
+      for (let round = 0, better = true; better && round < 60; round++) {
+        better = false;
+        for (let a = 0; a < items.length; a++) {
+          for (let k = 0; k < fws.length; k++) {
+            const old = at[a]; if (k === old) continue;
+            at[a] = k; const c = cost(at);
+            if (c < cur - 1e-9) { cur = c; better = true; } else at[a] = old;
+          }
+          for (let b = a + 1; b < items.length; b++) {
+            if (at[a] === at[b]) continue;
+            [at[a], at[b]] = [at[b], at[a]]; const c = cost(at);
+            if (c < cur - 1e-9) { cur = c; better = true; } else [at[a], at[b]] = [at[b], at[a]];
+          }
+        }
+      }
+      if (cur < bestC) { bestC = cur; best = at.slice(); }
+    }
+    items.forEach((x, j) => { out[x.i] = fws[best[j]]; });
+    return out;
+  }
+
+  // "איזו מחלקה בחווה 5?" - נשאל כשמתחילים לחלק
+  function askFarm(date, done) {
+    const def = (shvLastSplit && shvLastSplit.farm) || "";
+    document.getElementById("farmAskSub").textContent = `${shvShort(date)}${def ? ` · בפעם הקודמת: ${def}` : ""}`;
+    const box = document.getElementById("farmAskBtns");
+    box.innerHTML = SHAVZAK_PLATOONS.filter(p => p !== "מסופחים").map(p => `<button type="button" class="btn-action btn-secondary" data-p="${escapeHtml(p)}">${escapeHtml(p)}</button>`).join("");
+    box.querySelectorAll("button").forEach(b => { b.onclick = () => { document.getElementById("farmAskModal").classList.add("hidden"); shvFarmPick = { date, fw: b.dataset.p }; done(b.dataset.p); }; });
+    document.getElementById("farmAskModal").classList.remove("hidden");
+  }
+  function applySuggestion(farmFw) {
+    shvSkelPlatoons = suggestSplit(farmFw);
+    document.getElementById("skeletonTasksList").dataset.note = `חלוקה מוצעת לפי מספר המגויסים${farmFw ? `. ${escapeHtml(farmFw)} בחווה 5` : ""}. אפשר לשנות כל משמרת.`;
+    renderSkeletonTable();
+  }
+  function resuggestSplit() {
+    const date = document.getElementById("shvTargetDate").value.trim();
+    if (shvSkeletonShifts.some(isFarmShift)) askFarm(date, applySuggestion); else applySuggestion("");
   }
 
   function updateStage1Demand() {
-    const demand = {};
-    SHAVZAK_PLATOONS.forEach(p => { demand[p] = 0; });
-    shvSkeletonShifts.forEach((sh, idx) => { demand[shvSkelPlatoons[idx]] += sh.reqCmdrs + sh.reqSoldiers; });
-    const avail = {};
-    shvStage1Summary.forEach(x => { avail[x.framework] = x; });
-    document.getElementById("shvDemandSummary").innerHTML = `<div style="font-size:0.85rem;color:var(--olive);font-weight:bold;margin-bottom:4px;">משבצות שהוקצו מול נוכחים:</div>
-      <table class="summary-table"><thead><tr><th>מסגרת</th><th>משבצות</th><th>נוכחים</th></tr></thead><tbody>` +
-      SHAVZAK_PLATOONS.map(p => {
-        const have = avail[p] ? avail[p].totalCount : 0;
-        return `<tr><td>${escapeHtml(p)}</td><td style="color:${demand[p] > have ? "var(--signal)" : "var(--ok)"};font-weight:bold;">${demand[p]}</td><td>${have}</td></tr>`;
-      }).join("") + `</tbody></table><div style="font-size:0.72rem;color:var(--ink-muted);margin-top:4px;">* משבצות = סכום כל המשמרות (חייל יכול לכסות כמה משמרות).</div>`;
+    const farm = shvFarmFw(), w = shvWeights(farm), loads = shvLoads(), num = x => String(Math.round(x * 10) / 10);
+    const rows = SHAVZAK_PLATOONS.map(p => {
+      const s = shvStage1Summary.find(x => x.framework === p) || {}, l = loads[p];
+      const over = s.reported && l.peak > s.totalCount;
+      return `<tr><td style="font-weight:bold;color:var(--ink);white-space:nowrap;">${escapeHtml(p)}${p === farm ? '<div class="mc-muted">בחווה 5</div>' : ""}</td><td>${s.mobilized || 0}</td><td>${s.reported ? s.totalCount : "-"}</td><td>${w[p]}</td><td>${num(l.hours)}</td><td style="font-weight:bold;color:${over ? "var(--signal)" : "var(--olive)"};">${w[p] ? num(l.hours / w[p]) : "-"}</td></tr>${over ? `<tr><td colspan="6" style="color:var(--signal);font-size:0.78rem;">${escapeHtml(p)}: צריך ${l.peak} חיילים באותה שעה, נוכחים ${s.totalCount}</td></tr>` : ""}`;
+    }).join("");
+    const dates = [...new Set(shvStage1Summary.map(x => x.mobilizedDate).filter(Boolean))];
+    document.getElementById("shvSummaryTableContainer").innerHTML = `<table class="summary-table"><thead><tr><th>מסגרת</th><th>מגויסים</th><th>נוכחים</th><th>לחלוקה</th><th>שעות</th><th>שעות לחייל</th></tr></thead><tbody>${rows}</tbody></table>
+      <div class="mc-muted" style="margin-top:6px;">מגויסים = נוכחים + חופשה${dates.length ? `, לפי דיווח ${escapeHtml(dates.map(shvShort).join(", "))}` : ""}. מהמחלקה שבחווה 5 יורדים ${SHV_FARM_PEOPLE}. השעות בלי חווה 5.</div>`;
   }
 
   async function renderStage1TasksList(existingRows) {
@@ -3245,6 +3338,8 @@
     const res = await apiCall({ action: "shavzak_get_tasks", targetDate: document.getElementById("shvTargetDate").value.trim() });
     if (!isOk(res)) { listDiv.innerHTML = `<div class="status-box status-err" style="display:block;">${escapeHtml(res.message)}</div>`; return; }
     shvSkeletonShifts = res.shifts || [];
+    shvLastSplit = res.lastSplit || null;
+    shvFarmTask = res.farmTask || "חווה 5";
     // משימות עם שעות גמישות (כמו כיתת כוננות): אם כבר יש חלוקה שמורה, או חלוקה מהשבוע שעבר - לוקחים ממנה את המשמרות והשעות
     const flexTasks = Array.from(new Set(shvSkeletonShifts.filter(x => x.flexible).map(x => x.taskName)));
     flexTasks.forEach(task => {
@@ -3265,13 +3360,14 @@
     }
     const existingMap = {};
     existingRows.forEach(r => { existingMap[`${r.taskName}__${r.shiftNumber}`] = r.platoon; });
-    const prefillMap = (res.prefill && res.prefill.map) || {};
-    const usedPrefill = !existingRows.length && res.prefill;
-    shvSkelPlatoons = shvSkeletonShifts.map(sh => sh.presetPlatoon || existingMap[sh.shiftKey] || (!existingRows.length && prefillMap[sh.shiftKey]) || "מחלקה 1");
-
-    let note = `תבנית משימות ל${escapeHtml(res.dayName || "")} (${shvSkeletonShifts.length} משמרות).`;
-    if (usedPrefill) note += ` <span style="color:var(--warn);">מולא מראש לפי החלוקה של ${escapeHtml(res.prefill.sourceDay)} ${escapeHtml(res.prefill.sourceDate)} - שנה רק מה שצריך.</span>`;
-    else if (existingRows.length) note += " מוצגת החלוקה השמורה לתאריך זה.";
+    if (!existingRows.length) {
+      const date = res.targetDate, hasFarm = shvSkeletonShifts.some(isFarmShift);
+      applySuggestion(hasFarm ? (shvFarmPick && shvFarmPick.date === date ? shvFarmPick.fw : (shvLastSplit && shvLastSplit.farm) || "מחלקה 1") : "");
+      if (hasFarm && !(shvFarmPick && shvFarmPick.date === date) && currentScreen === "shavzak_build") askFarm(date, applySuggestion);
+      return;
+    }
+    shvSkelPlatoons = shvSkeletonShifts.map(sh => sh.presetPlatoon || existingMap[sh.shiftKey] || "מחלקה 1");
+    const note = "מוצגת החלוקה השמורה לתאריך זה.";
     listDiv.dataset.note = note;
     renderSkeletonTable();
   }
@@ -3281,6 +3377,7 @@
     const tasksOrder = [];
     shvSkeletonShifts.forEach(sh => { if (!tasksOrder.includes(sh.taskName)) tasksOrder.push(sh.taskName); });
     let html = `<div style="font-size:0.85rem;color:var(--olive);margin-bottom:10px;">${listDiv.dataset.note || ""}</div>
+      <button type="button" class="btn-action btn-secondary" style="margin:0 0 10px;" onclick="resuggestSplit()">הצע חלוקה הוגנת מחדש</button>
       <div style="font-size:0.78rem;color:var(--ink-muted);margin-bottom:8px;">לחץ על התא של המחלקה כדי לשייך אליה את המשמרת. "כולן" משייך את כל המשמרות של המשימה.</div>
       ${shvSkeletonShifts.some(x => x.flexible) ? `<div style="font-size:0.78rem;color:var(--warn);margin-bottom:8px;">במשימות עם שעות גמישות (${escapeHtml(Array.from(new Set(shvSkeletonShifts.filter(x => x.flexible).map(x => x.taskName))).join(", "))}) קובעים את השעות של כל משמרת ומוסיפים משמרות לפי הצורך - למשל משמרת לכל מחלקה. המפקדים יוכלו לפצל אותן לפי שעות בשיבוץ.</div>` : ""}
       <div style="overflow-x:auto;"><table class="skel-table"><thead><tr><th style="text-align:right;">משימה / משמרת</th>${SHAVZAK_PLATOONS.map(p => `<th>${escapeHtml(PLATOON_SHORT[p] || p)}</th>`).join("")}</tr></thead><tbody>`;
@@ -3315,6 +3412,7 @@
     const parts = [m[1].padStart(5, "0"), m[2].padStart(5, "0")];
     parts[which] = val;
     sh.hoursLabel = `${parts[0]} - ${parts[1]}`;
+    updateStage1Demand();
   }
 
   function addSkelShift(task) {
@@ -4213,9 +4311,10 @@
     const tabs = [];
     if (res.canManage) tabs.push(["stock", "ציוד פלוגה"], ["sgt", "סמלים וקצינים"], ["req", "החתמה"]);
     else if (res.canMedic) tabs.push(["stock", "מלאי רפואי"], ["req", "החתמה"]);
+    else if (res.canBunker) tabs.push(["stock", "ציוד בונקר"], ["req", "החתמה"]);
     if (res.canPlatoon) tabs.push(["mine", "ציוד מחלקתי"]);
     if (!tabs.some(t => t[0] === gearTab)) gearTab = tabs[0][0];
-    document.getElementById("gearTitle").textContent = res.canManage || res.canMedic ? "ציוד פלוגה" : "ציוד מחלקתי";
+    document.getElementById("gearTitle").textContent = res.canManage || res.canMedic ? "ציוד פלוגה" : res.canBunker ? "ציוד בונקר" : "ציוד מחלקתי";
     document.getElementById("gearTabs").innerHTML = tabs.length > 1 ? tabs.map(t => `<button type="button" data-t="${t[0]}" onclick="gearGo('${t[0]}')">${escapeHtml(t[1])}</button>`).join("") : "";
     gearRender();
   }
@@ -4248,7 +4347,7 @@
     let pick;
     if (kind === "add") pick = `<input type="text" class="g-item" list="gearNames" placeholder="שם הפריט">`;
     else if (kind === "issue") pick = `<select class="g-item"><option value="">-- בחר פריט --</option>${gearData.mine.filter(h => h.qty > h.waiting).map(h => `<option value="${escapeHtml(h.id)}">${escapeHtml(h.item)}${h.serial ? " מס' " + escapeHtml(h.serial) : ""} (יש ${h.qty - h.waiting})</option>`).join("")}</select>`;
-    else pick = `<select class="g-item" onchange="this.nextElementSibling.classList.toggle('hidden', this.value!=='OTHER_CUSTOM')"><option value="">-- בחר פריט --</option>${(id === "gearReqRows" ? gearVisible() : gearData.summary.filter(m => m.inStock)).map(m => `<option value="${escapeHtml(m.item)}">${escapeHtml(m.item)} (נשאר ${m.left})</option>`).join("")}${id === "gearReqRows" && !gearData.canManage ? "" : '<option value="OTHER_CUSTOM">פריט אחר</option>'}</select><input type="text" class="g-other hidden" placeholder="שם הפריט">`;
+    else pick = `<select class="g-item" onchange="this.nextElementSibling.classList.toggle('hidden', this.value!=='OTHER_CUSTOM')"><option value="">-- בחר פריט --</option>${(id === "gearReqRows" ? gearVisible() : gearData.summary.filter(m => m.inStock)).filter(m => !m.locked).map(m => `<option value="${escapeHtml(m.item)}">${escapeHtml(m.item)} (נשאר ${m.left})</option>`).join("")}${id === "gearReqRows" && !gearData.canManage ? "" : '<option value="OTHER_CUSTOM">פריט אחר</option>'}</select><input type="text" class="g-other hidden" placeholder="שם הפריט">`;
     div.innerHTML = `${pick}<div class="gear-line"><input type="number" class="g-qty" value="1" min="1" inputmode="numeric" aria-label="כמות">${kind === "issue" ? "" : `<input type="text" class="g-serial" placeholder="מס' סידורי (לא חובה)">`}<button type="button" class="btn-trash" aria-label="הסר" onclick="this.closest('.gear-row').remove()">✕</button></div>`;
     box.appendChild(div);
   }
@@ -4283,14 +4382,14 @@
     const names = [...new Set([...gearData.stock.map(s => s.item), ...gearData.tools])];
     const rows = sum.map(m => `<details class="item-box"><summary class="gear-sum"><span><b>${escapeHtml(m.item)}</b><span class="mc-muted" style="display:block;">חתום: ${escapeHtml([...new Set(gearData.stock.filter(s => gearCanon(s.item) === gearCanon(m.item)).map(s => s.signer || "חסר"))].join(", "))}</span></span><span class="chip ${m.left < 0 ? "bad" : "ok"}">נשאר ${m.left}</span></summary>
       <div class="mc-muted">סה"כ ${m.total} · סמלים וקצינים ${m.sergeants} · חיילים ${m.soldiers}</div>
-      ${gearData.stock.filter(s => gearCanon(s.item) === gearCanon(m.item)).map(s => `<div class="gear-li"><div>${s.qty} יח'${gearSer(s.serial)}<div class="mc-muted">חתום: ${escapeHtml(s.signer || "חסר")}${s.signerOk ? "" : ' <span class="chip bad">לא ברשימת הפעילים</span>'}${s.note ? " · " + escapeHtml(s.note) : ""}</div></div><button type="button" class="btn-mini" onclick="gearEdit('${s.id}')">עריכה</button></div><div id="gEd_${s.id}"></div>`).join("")}</details>`).join("");
+      ${gearData.stock.filter(s => gearCanon(s.item) === gearCanon(m.item)).map(s => `<div class="gear-li"><div>${s.qty} יח'${gearSer(s.serial)}<div class="mc-muted">חתום: ${escapeHtml(s.signer || "חסר")}${s.signerOk ? "" : ' <span class="chip bad">לא ברשימת הפעילים</span>'}${s.note ? " · " + escapeHtml(s.note) : ""}</div></div>${s.locked ? "" : `<button type="button" class="btn-mini" onclick="gearEdit('${s.id}')">עריכה</button>`}</div><div id="gEd_${s.id}"></div>`).join("")}</details>`).join("");
     return `<datalist id="gearNames">${names.map(n => `<option value="${escapeHtml(n)}"></option>`).join("")}</datalist>
       <details class="gear-add"${rows ? "" : " open"}><summary>${all ? "הוספת ציוד" : "חתימה על ציוד"}</summary>
         ${all ? `<label>מי חתום על הציוד:</label><select id="gearSigner">${gearOpts(gearData.people, gearData.meKey, "-- בחר חותם --")}</select>` : ""}
         <label>פריטים:</label>${gearForm("gearAddRows", "add")}
         <input type="text" id="gearAddNote" placeholder="הערה (לא חובה)">
         <button type="button" class="btn-action btn-success" onclick="gearAddSave(this)">${all ? "הוסף לציוד הפלוגה" : "חתום על הציוד"}</button></details>
-      <div class="home-sec">${all ? "מה הפלוגה חתומה" : "המלאי הרפואי"}</div>${rows || '<div class="mc-muted">עדיין לא נוסף ציוד.</div>'}
+      <div class="home-sec">${all ? "מה הפלוגה חתומה" : gearData.canMedic ? "המלאי הרפואי" : "ציוד הבונקר"}</div>${rows || '<div class="mc-muted">עדיין לא נוסף ציוד.</div>'}
       ${extra.length ? `<div class="mc-sec">חתום על סמלים וקצינים ולא רשום בפלוגה</div>${extra.map(m => `<div class="item-box">${escapeHtml(m.item)} · ${m.sergeants}</div>`).join("")}` : ""}`;
   }
   function gearAddSave(btn) {
@@ -6418,4 +6517,3 @@
 </script>
 </body>
 </html>
-
