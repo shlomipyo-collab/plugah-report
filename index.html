@@ -1163,6 +1163,7 @@
         <h2 style="margin:0;" id="shvBuilderTitle">בניית שבצ"ק</h2>
         <span id="shvDateLine" class="shv-date-line"></span>
         <button type="button" class="btn-mini" onclick="navTab('shavzak_view')">לצפייה בשבצ"ק</button>
+        <button type="button" id="btnShvSnap" class="btn-mini home hidden" onclick="exportShvNow(this)">ייצוא נכון לעכשיו</button>
         <button type="button" id="btnToggleSkeletonMode" class="hidden" onclick="toggleSkeletonEditMode()"></button>
       </div>
       <div id="shvBuildDates" class="att-days hidden" style="grid-template-columns:1fr 1fr;margin:0 0 10px;"></div>
@@ -1634,7 +1635,7 @@
   }
 
   // ניסיון חוזר שקט: כשהשרת עמוס (השמירה עוד לא התחילה, בטוח לנסות שוב), או כשקריאת נתונים נכשלה מהר
-  const RETRY_READS = /^(get_|home_status|radio_status|mandatory_get|attendance_form|attendance_company_plan|gear_get|hamal_get|reserve_plan_get|lionet_status|shavzakon_init|shavzakon_list|shavzak_get_)/;
+  const RETRY_READS = /^(get_|home_status|radio_status|mandatory_get|attendance_form|attendance_company_plan|gear_get|hamal_get|reserve_plan_get|lionet_status|shavzakon_init|shavzakon_list|shavzak_get_|shavzak_snapshot)/;
   async function apiCall(payload, timeoutMs, opts) {
     for (let i = 0; ; i++) {
       const t0 = Date.now();
@@ -2938,8 +2939,8 @@
     ctx.fillStyle = C.text; ctx.textAlign = "center";
     ctx.font = `bold 22px ${FONT}`;
     ctx.fillText(b.title || "שבצ\"ק", W / 2, margin + 20);
-    ctx.font = `13px ${FONT}`; ctx.fillStyle = C.muted;
-    ctx.fillText("לו\"ז 06:00 עד 06:00 למחרת", W / 2, margin + 42);
+    ctx.font = `${b.note ? "bold " : ""}13px ${FONT}`; ctx.fillStyle = b.note ? C.red : C.muted;
+    ctx.fillText(b.note || "לו\"ז 06:00 עד 06:00 למחרת", W / 2, margin + 42);
     if (SHV_LOGO.complete && SHV_LOGO.naturalWidth) {
       try { ctx.drawImage(SHV_LOGO, W - margin - 46, margin + 2, 46, 46); } catch (e) {}
     }
@@ -3043,6 +3044,22 @@
     shvGeneratedDataUrl = canvas.toDataURL("image/png");
     document.getElementById("shvGeneratedImg").src = shvGeneratedDataUrl;
     document.getElementById("shvImageModal").classList.remove("hidden");
+  }
+
+  // ייצוא השבצ"ק כמו שהוא עכשיו, בכל שלב (קצינים, פיקוד עליון ושלומי)
+  async function exportShvNow(btn) {
+    const dirty = Boolean(shvState && shvState.rows.some(r => r.dirty));
+    setBtnBusy(btn, true, "מכין...");
+    const b = await apiCall({ action: "shavzak_snapshot", targetDate: document.getElementById("shvTargetDate").value });
+    setBtnBusy(btn, false);
+    if (!isOk(b)) { toast(b.message || "שגיאה", "err"); return; }
+    b.title = `שבצ"ק פלוגתי - מסייעת 8109 | ${b.dayName} ${b.date}`;
+    b.note = b.state ? `${b.state}. נכון ל-${fmtTime(b.now)}` : "";
+    shvGeneratedDataUrl = buildShavzakCanvas(b).toDataURL("image/png");
+    document.getElementById("shvImageTitle").textContent = `שבצ"ק ${b.dayName} ${b.date}${b.note ? ` · ${b.note}` : ""}`;
+    document.getElementById("shvGeneratedImg").src = shvGeneratedDataUrl;
+    document.getElementById("shvImageModal").classList.remove("hidden");
+    if (dirty) toast("שינויים שעוד לא שמרת לא נכללים בתמונה", "err");
   }
 
   async function shareShavzakImage() {
@@ -3206,6 +3223,7 @@
     const loading = document.getElementById("shvLoading");
 
     hideShvPanels();
+    document.getElementById("btnShvSnap").classList.add("hidden");
     shvState = null;
     shvSelectedPn = null;
     shvSwapFrom = null;
@@ -3218,6 +3236,7 @@
     document.getElementById("shvTargetDate").value = res.targetDate;
     document.getElementById("shvDateLine").textContent = `${res.dayName || ""} ${shvShort(res.targetDate)}`.trim();
     shvStage = shvLastStage = res.stage;
+    { const p = currentUser.permissions || {}; document.getElementById("btnShvSnap").classList.toggle("hidden", !(res.hasSkeleton && (p.shavzakOfficers || p.shavzakFinalApproval))); }
     // חד פעמי: בחירה בין שבצ"ק להיום לשבצ"ק למחר
     const dates = res.buildDates || [], dbox = document.getElementById("shvBuildDates");
     dbox.classList.toggle("hidden", dates.length < 2);
