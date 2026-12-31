@@ -3163,7 +3163,7 @@
     // לשונית 1: חלוקה למחלקות
     if (tab === 1) {
       document.getElementById("shvStage1Wrap").classList.remove("hidden");
-      if (missing.length) setBanner("shvStageStatusBanner", `טרם דיווחו נוכחות: ${missing.join(", ")}. אפשר לחלק משימות כבר עכשיו, לפי הדיווח האחרון.`);
+      if (missing.length) setBanner("shvStageStatusBanner", `טרם דיווחו נוכחות: ${missing.join(", ")}. אפשר לחלק משימות כבר עכשיו.`);
       shvStage1Summary = res.frameworkSummary || [];
       await renderStage1TasksList(res.rows || []);
       return;
@@ -3341,9 +3341,8 @@
       const over = s.reported && l.peak > s.totalCount;
       return `<tr><td style="font-weight:bold;color:var(--ink);white-space:nowrap;">${escapeHtml(p)}${p === farm ? '<div class="mc-muted">בחווה 5</div>' : ""}</td><td>${s.mobilized || 0}</td><td>${shvExpected(s)}</td><td>${w[p]}</td><td>${num(l.hours)}</td><td style="font-weight:bold;color:${over ? "var(--signal)" : "var(--olive)"};">${w[p] ? num(l.hours / w[p]) : "-"}</td></tr>${over ? `<tr><td colspan="6" style="color:var(--signal);font-size:0.78rem;">${escapeHtml(p)}: צריך ${l.peak} חיילים באותה שעה, דווחו ${s.totalCount} נוכחים</td></tr>` : ""}`;
     }).join("");
-    const dates = [...new Set(shvStage1Summary.map(x => x.mobilizedDate).filter(Boolean))];
     document.getElementById("shvSummaryTableContainer").innerHTML = `<table class="summary-table"><thead><tr><th>מסגרת</th><th>ימ"מ</th><th>נוכחים (2/3)</th><th>לחלוקה</th><th>שעות</th><th>שעות לחייל</th></tr></thead><tbody>${rows}</tbody></table>
-      <div class="mc-muted" style="margin-top:6px;">ימ"מ = נוכחים + חופשה${dates.length ? `, לפי דיווח ${escapeHtml(dates.map(shvShort).join(", "))}` : ""}. מהמחלקה שבחווה 5 יורדים ${SHV_FARM_PEOPLE}. השעות בלי חווה 5. יזומה וכוננות באותה מחלקה: האנשים המשותפים נספרים פעם אחת.</div>`;
+      <div class="mc-muted" style="margin-top:6px;">כמות הימ"מים קבועה לכל מחלקה. מהמחלקה שבחווה 5 יורדים ${SHV_FARM_PEOPLE}. השעות בלי חווה 5. יזומה וכוננות באותה מחלקה: האנשים המשותפים נספרים פעם אחת.</div>`;
   }
 
   async function renderStage1TasksList(existingRows) {
