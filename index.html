@@ -1538,6 +1538,10 @@
     return { s, e };
   }
   function rangesOverlap(a, b) { return Boolean(a && b && a.s < b.e && b.s < a.e); }
+  // היזומה יכולה לצאת על בסיס כיתת הכוננות: אותו חייל בשתיהן הוא לא כפל שיבוץ
+  const SHV_SHARED = ["יזומה", "כיתת כוננות"];
+  const shvShared = (a, b) => a !== b && SHV_SHARED.includes(a) && SHV_SHARED.includes(b);
+  function shvClash(a, b) { return rangesOverlap(a.range, b.range) && !shvShared(a.taskName, b.taskName); }
 
   let toastTimer = null;
   function toast(msg, type) {
@@ -1870,7 +1874,7 @@
     saveSession();
     document.getElementById("userProfileBar").classList.remove("hidden");
     document.getElementById("barUserNamePn").textContent = `${user.name} | מ"א: ${user.personalNumber}`;
-    document.getElementById("barUserPermissions").textContent = `הרשאה: ${user.roleDisplayLabel} (${user.framework})`;
+    document.getElementById("barUserPermissions").textContent = `הרשאה: ${user.roleDisplayLabel} (${(user.frameworks || [user.framework]).join(" + ")})`;
     document.getElementById("newPassInput").value = "";
     document.getElementById("confirmPassInput").value = "";
     document.getElementById("loginPassInput").value = "";
@@ -2027,8 +2031,8 @@
   }
 
   function mcRender() {
-    const all = mcState.scope === "ALL";
     const fws = Array.from(new Set(mcState.soldiers.map(s => s.fw)));
+    const all = mcState.scope === "ALL" || fws.length > 1;
     const chips = document.getElementById("mcFwChips");
     chips.classList.toggle("hidden", !all || fws.length < 2);
     mcState.fws = ["הכל"].concat(fws);
@@ -2236,6 +2240,8 @@
     return Boolean(map[key]);
   }
   const OLD_SHV_KEYS = ["shavzak_platoon", "shavzak_officers", "shavzak_final"];
+  // המסגרות שהמשתמש אחראי עליהן (בדרך כלל אחת)
+  function myFws() { return (currentUser && (currentUser.frameworks || [currentUser.framework])) || []; }
   function canBuildShavzak() {
     const p = (currentUser && currentUser.permissions) || {};
     return Boolean(p.shavzakBuild || p.shavzakPlatoon || p.shavzakOfficers || p.shavzakFinalApproval);
@@ -2593,12 +2599,12 @@
     const perms = currentUser.permissions || {};
     const tiles = [
       { show: Boolean(perms.reservePlan || perms.adminPanel), wide: true, icon: "", title: "הערכות למילואים",
-        desc: (perms.attendanceAllCompany || perms.adminPanel) ? "כל הפלוגה" : currentUser.framework, key: "reserve" },
+        desc: (perms.attendanceAllCompany || perms.adminPanel) ? "כל הפלוגה" : myFws().join(" + "), key: "reserve" },
       { show: true, icon: "", title: "שבצ\"ק", desc: "היום ומחר", key: "shavzak_view" },
       { show: true, icon: "", title: "חתימות", desc: "נשקייה ואפסנאות", key: "signatures" },
       { show: true, icon: "", title: "קשרים", desc: "חתימה והחזרה", key: "radio" },
       { show: Boolean(perms.shavzakon || perms.adminPanel), icon: "", title: "שבצקון", desc: "תדריך למשימה", key: "shavzakon" },
-      { show: canMandatory(), icon: "", title: "תכני חובה", desc: mcAll() ? "כל הפלוגה" : currentUser.framework, key: "mandatory" },
+      { show: canMandatory(), icon: "", title: "תכני חובה", desc: mcAll() ? "כל הפלוגה" : myFws().join(" + "), key: "mandatory" },
       { show: Boolean(perms.attendanceReport), icon: "", title: "נוכחות", desc: perms.attendanceAllCompany ? "כל הפלוגה" : (perms.allowedAttendanceFrameworks || []).join(", "), key: "attendance" },
       { show: Boolean(perms.maflagReturns), icon: "", title: "זיכויים", desc: "ציוד ודוחות", key: "maflag" },
       { show: canGear(), icon: "", title: perms.maflagReturns || perms.gearMedic ? "ציוד פלוגה" : perms.gearBunker ? "ציוד בונקר" : "ציוד מחלקתי", desc: perms.maflagReturns ? "מלאי והחתמות" : "חתימה והחתמת חיילים", key: "gear" },
@@ -3096,11 +3102,10 @@
       t = "ממתין לחלוקה למחלקות";
     } else if (stage === 3) {
       t = "ממתין לאישור קצינים";
-      const mine = (res.platoonStatuses || []).find(x => x.framework === currentUser.framework);
-      if (mine && mine.status === ST.SUBMITTED) btn = `<button type="button" class="btn-action btn-secondary" onclick="pickShvTab(2)">עריכה</button>`;
+      if ((res.platoonStatuses || []).some(x => myFws().includes(x.framework) && x.status === ST.SUBMITTED)) btn = `<button type="button" class="btn-action btn-secondary" onclick="pickShvTab(2)">עריכה</button>`;
     } else if (stage === 4) {
       t = "ממתין לאישור מ\"פ/סמ\"פ";
-      const hasMine = (res.platoonStatuses || []).some(x => x.framework === currentUser.framework);
+      const hasMine = (res.platoonStatuses || []).some(x => myFws().includes(x.framework));
       if (p.shavzakOfficers && (hasMine || p.shavzakFinalApproval)) btn = `<button type="button" class="btn-action btn-secondary" onclick="pickShvTab(2)">עריכה</button>`;
     } else if (stage === 5) {
       t = `שבצ"ק לתאריך ${shvShort(res.targetDate)} מוכן`;
@@ -3234,17 +3239,26 @@
     });
     return w;
   }
-  // שעות עבודה בכל מסגרת (חיילים x שעות), בלי חווה 5
+  // עומס של מסגרת: שעות חייל, שעות לילה, וכמה אנשים צריך בו זמנית. השעות בלי חווה 5.
+  // יזומה וכיתת כוננות באותה מסגרת ובאותה שעה: האנשים המשותפים נספרים פעם אחת
+  const SHV_NIGHT = { s: 1320, e: 1800 };
+  const rangeMin = (a, b) => Math.max(0, Math.min(a.e, b.e) - Math.max(a.s, b.s));
+  function shvItem(sh) { const r = shiftRange(sh.hoursLabel); return r && { task: cleanHebrewText(sh.taskName), r, n: shvPeople(sh), farm: isFarmShift(sh) }; }
+  function shvLoadOf(items) {
+    const o = { hours: 0, night: 0, peak: 0 };
+    const add = (n, r) => { o.hours += n * (r.e - r.s) / 60; o.night += n * rangeMin(r, SHV_NIGHT) / 60; };
+    items.forEach((x, i) => {
+      if (!x.farm) add(x.n, x.r);
+      const at = items.filter(y => y.r.s <= x.r.s && x.r.s < y.r.e);
+      const cnt = t => at.filter(y => y.task === t).reduce((n, y) => n + y.n, 0);
+      o.peak = Math.max(o.peak, at.reduce((n, y) => n + y.n, 0) - Math.min(cnt(SHV_SHARED[0]), cnt(SHV_SHARED[1])));
+      items.slice(i + 1).forEach(y => { if (shvShared(x.task, y.task) && rangesOverlap(x.r, y.r)) add(-Math.min(x.n, y.n), { s: Math.max(x.r.s, y.r.s), e: Math.min(x.r.e, y.r.e) }); });
+    });
+    return o;
+  }
   function shvLoads() {
     const out = {};
-    SHAVZAK_PLATOONS.forEach(p => { out[p] = { hours: 0, peak: 0, items: [] }; });
-    shvSkeletonShifts.forEach((sh, i) => {
-      const r = shiftRange(sh.hoursLabel), o = out[shvSkelPlatoons[i]];
-      if (!r || !o) return;
-      if (!isFarmShift(sh)) o.hours += shvPeople(sh) * (r.e - r.s) / 60;
-      o.items.push({ r, n: shvPeople(sh) });
-    });
-    Object.values(out).forEach(o => { o.peak = Math.max(0, ...o.items.map(a => o.items.reduce((n, b) => n + (b.r.s <= a.r.s && a.r.s < b.r.e ? b.n : 0), 0))); });
+    SHAVZAK_PLATOONS.forEach(p => { out[p] = shvLoadOf(shvSkeletonShifts.filter((sh, i) => shvSkelPlatoons[i] === p).map(shvItem).filter(Boolean)); });
     return out;
   }
 
@@ -3254,21 +3268,20 @@
     const w = shvWeights(farmFw), fws = SHAVZAK_PLATOONS.filter(p => w[p] > 0);
     const out = shvSkeletonShifts.map(sh => isFarmShift(sh) ? farmFw : (fws[0] || "מחלקה 1"));
     if (fws.length < 2) return out;
-    const NIGHT = { s: 1320, e: 1800 }, last = (shvLastSplit && shvLastSplit.yesterday) || {};
+    const last = (shvLastSplit && shvLastSplit.yesterday) || {};
     const items = shvSkeletonShifts.map((sh, i) => {
-      const r = shiftRange(sh.hoursLabel) || { s: 0, e: 0 }, n = shvPeople(sh);
-      return { i, r, n, h: n * (r.e - r.s) / 60, night: n * Math.max(0, Math.min(r.e, NIGHT.e) - Math.max(r.s, NIGHT.s)) / 60, last: last[`${sh.taskName}__${sh.shiftNumber}`] };
-    }).filter(x => !isFarmShift(shvSkeletonShifts[x.i])).sort((a, b) => b.h - a.h || a.i - b.i);
-    const W = fws.reduce((n, p) => n + w[p], 0), avgH = items.reduce((n, x) => n + x.h, 0) / W, avgN = items.reduce((n, x) => n + x.night, 0) / W;
+      const x = shvItem(sh) || { task: sh.taskName, r: { s: 0, e: 0 }, n: 0, farm: isFarmShift(sh) };
+      return Object.assign(x, { i, h: x.n * (x.r.e - x.r.s) / 60, last: last[`${sh.taskName}__${sh.shiftNumber}`] });
+    }).filter(x => !x.farm).sort((a, b) => b.h - a.h || a.i - b.i);
+    const W = fws.reduce((n, p) => n + w[p], 0);
     const cost = at => {
-      let c = 0;
+      const L = fws.map((p, k) => shvLoadOf(items.filter((x, j) => at[j] === k)));
+      const H = L.reduce((n, l) => n + l.hours, 0), avgH = H / W, avgN = L.reduce((n, l) => n + l.night, 0) / W;
+      let c = 0.3 * H; // פחות שעות בסך הכול כשהיזומה והכוננות באותה מסגרת
       fws.forEach((p, k) => {
-        const mine = items.filter((x, j) => at[j] === k);
-        c += w[p] * Math.pow(mine.reduce((n, x) => n + x.h, 0) / w[p] - avgH, 2);
-        c += 0.5 * w[p] * Math.pow(mine.reduce((n, x) => n + x.night, 0) / w[p] - avgN, 2);
-        // לא יותר אנשים בו זמנית ממה שיש
-        mine.forEach(a => { const busy = mine.reduce((n, b) => n + (b.r.s <= a.r.s && a.r.s < b.r.e ? b.n : 0), 0); if (busy > w[p]) c += 1000 * (busy - w[p]); });
-        c += 0.05 * mine.filter(x => x.last === p).length;
+        c += w[p] * Math.pow(L[k].hours / w[p] - avgH, 2) + 0.5 * w[p] * Math.pow(L[k].night / w[p] - avgN, 2);
+        c += 1000 * Math.max(0, L[k].peak - w[p]); // לא יותר אנשים בו זמנית ממה שיש
+        c += 0.05 * items.filter((x, j) => at[j] === k && x.last === p).length;
       });
       return c;
     };
@@ -3330,7 +3343,7 @@
     }).join("");
     const dates = [...new Set(shvStage1Summary.map(x => x.mobilizedDate).filter(Boolean))];
     document.getElementById("shvSummaryTableContainer").innerHTML = `<table class="summary-table"><thead><tr><th>מסגרת</th><th>ימ"מ</th><th>נוכחים (2/3)</th><th>לחלוקה</th><th>שעות</th><th>שעות לחייל</th></tr></thead><tbody>${rows}</tbody></table>
-      <div class="mc-muted" style="margin-top:6px;">ימ"מ = נוכחים + חופשה${dates.length ? `, לפי דיווח ${escapeHtml(dates.map(shvShort).join(", "))}` : ""}. מהמחלקה שבחווה 5 יורדים ${SHV_FARM_PEOPLE}. השעות בלי חווה 5.</div>`;
+      <div class="mc-muted" style="margin-top:6px;">ימ"מ = נוכחים + חופשה${dates.length ? `, לפי דיווח ${escapeHtml(dates.map(shvShort).join(", "))}` : ""}. מהמחלקה שבחווה 5 יורדים ${SHV_FARM_PEOPLE}. השעות בלי חווה 5. יזומה וכוננות באותה מחלקה: האנשים המשותפים נספרים פעם אחת.</div>`;
   }
 
   async function renderStage1TasksList(existingRows) {
@@ -3506,7 +3519,7 @@
         if (!slotIsReal(sl)) return;
         if (!shvState.soldiersByPn[sl.pn]) { problems.push({ type: "absent", text: `${sl.name} לא מדווח כנוכח` }); conflict.add(sl.name); }
         (assign[sl.pn] || []).forEach(o => {
-          if (o.rIdx !== rIdx && rangesOverlap(o.range, r.range)) {
+          if (o.rIdx !== rIdx && shvClash(o, r)) {
             problems.push({ type: "overlap", text: `${sl.name} משובץ גם ב${o.taskName} (${hrsT(o.hoursLabel)})` });
             conflict.add(sl.name);
           }
@@ -3817,10 +3830,10 @@
       btns.push(`<button type="button" class="btn-action btn-success" ${myCanEdit && myAllFilled ? "" : "disabled"} title="${myAllFilled ? "" : "יש למלא את כל המשבצות (או לסמן 'ללא שיבוץ')"}" onclick="attemptSubmitPlatoonApproval()">שמירה והעברה לאישור</button>`);
     } else if (vm === "officers") {
       if (hasUnsavedShavzak() || (shvMode === "edit" && anyEditable)) btns.push(`<button type="button" class="btn-action btn-primary" onclick="savePlatoonShavzak(false)">שמירה</button>`);
-      const mine = shvState.platoonStatuses.find(p => p.framework === currentUser.framework);
-      if (mine && [ST.OPEN, ST.DRAFT, ST.RETURNED].includes(mine.status) && shvMode === "edit") {
-        btns.push(`<button type="button" class="btn-action btn-success" ${myAllFilled ? "" : "disabled"} onclick="attemptSubmitPlatoonApproval()">הגש את ${escapeHtml(currentUser.framework)}</button>`);
-      }
+      if (shvMode === "edit") shvState.platoonStatuses.filter(p => myFws().includes(p.framework) && [ST.OPEN, ST.DRAFT, ST.RETURNED].includes(p.status)).forEach(p => {
+        const full = myRows.filter(r => r.platoon === p.framework).every(r => r.cmdrSlots.concat(r.soldierSlots).every(Boolean));
+        btns.push(`<button type="button" class="btn-action btn-success" ${full ? "" : "disabled"} data-fw="${escapeHtml(p.framework)}" onclick="attemptSubmitPlatoonApproval(this.dataset.fw)">הגש את ${escapeHtml(p.framework)}</button>`);
+      });
       if (!shvState.isPendingMpApproval && !shvState.isOfficialApproved) {
         const ready = shvState.allPlatoonsApproved;
         const canForce = Boolean((currentUser.permissions || {}).shavzakFinalApproval);
@@ -3881,7 +3894,7 @@
       shvSelectedPn = null;
       renderShavzakUI();
     };
-    const overlapping = (computeAssignments()[pn] || []).filter(a => a.rIdx !== ref.rIdx && rangesOverlap(a.range, row.range));
+    const overlapping = (computeAssignments()[pn] || []).filter(a => a.rIdx !== ref.rIdx && shvClash(a, row));
     if (overlapping.length) {
       confirmModal("שעות חופפות!",
         `${soldier.name} כבר משובץ ב:\n${overlapping.map(o => `${o.taskName} (${hrsT(o.hoursLabel)})`).join("\n")}\n\nהשעות חופפות ל${row.taskName} (${hrsT(row.hoursLabel)}). לשבץ בכל זאת?`,
@@ -3915,7 +3928,7 @@
 
     const info = s => {
       const mine = assign[s.personalNumber] || [];
-      const overlap = mine.find(a => rangesOverlap(a.range, row.range));
+      const overlap = mine.find(a => shvClash(a, row));
       const y = shvState.yesterday[s.personalNumber];
       const hours = mine.reduce((n, a) => n + (a.range ? (a.range.e - a.range.s) / 60 : 0), 0);
       return { mine, overlap, y, hours };
@@ -4013,19 +4026,20 @@
   }
 
   // ---------- שמירה והגשה ----------
-  function attemptSubmitPlatoonApproval() {
-    const missingCmdr = shvState.rows.filter(r => r.isMyPlatoon && r.canViewDetails && rowMissingRealCmdr(r));
+  function attemptSubmitPlatoonApproval(fw) {
+    fw = fw || currentUser.framework;
+    const missingCmdr = shvState.rows.filter(r => r.platoon === fw && r.canViewDetails && rowMissingRealCmdr(r));
     if (missingCmdr.length) {
       confirmModal("משימות ללא מפקד",
         `המשמרות הבאות ללא מפקד:\n${missingCmdr.map(r => `${r.taskName} (${hrsT(r.hoursLabel)})`).join("\n")}\n\nלהעביר לאישור בכל זאת?`,
-        "העבר לאישור", () => savePlatoonShavzak(true));
-    } else savePlatoonShavzak(true);
+        "העבר לאישור", () => savePlatoonShavzak(true, false, fw));
+    } else savePlatoonShavzak(true, false, fw);
   }
 
-  async function savePlatoonShavzak(submitForApproval, quiet) {
+  async function savePlatoonShavzak(submitForApproval, quiet, submitFw) {
     if (!shvState) return false;
     const updates = shvState.rows
-      .filter(r => r.canEdit && (r.dirty || (submitForApproval && r.isMyPlatoon)))
+      .filter(r => r.canEdit && (r.dirty || (submitForApproval && r.platoon === submitFw)))
       .map(r => ({
         taskName: r.taskName, shiftNumber: r.shiftNumber,
         cmdrs: r.cmdrSlots.filter(Boolean).map(x => x.pn),
@@ -4034,7 +4048,7 @@
     if (!updates.length && !submitForApproval) { if (!quiet) toast("אין שינויים לשמירה"); return true; }
 
     showBox("shvSaveStatus", submitForApproval ? "שומר ומעביר לאישור..." : "שומר...", true);
-    const res = await apiCall({ action: "shavzak_save_platoon", targetDate: shvState.targetDate, viewMode: shvState.viewMode, submitForApproval, updates });
+    const res = await apiCall({ action: "shavzak_save_platoon", targetDate: shvState.targetDate, viewMode: shvState.viewMode, submitForApproval, submitFw, updates });
     showBox("shvSaveStatus", res.message, isOk(res));
     if (!isOk(res)) return false;
     shvState.rows.forEach(r => { r.dirty = false; });
@@ -6050,7 +6064,7 @@
     if (currentScreen !== "reserve") return;
     if (!isOk(res)) { document.getElementById("rpLoading").textContent = "" + (res.message || "שגיאה בטעינה"); return; }
     rpData = res;
-    if (res.scope !== "ALL") rpFw = res.scope; // קצין רואה רק את המסגרת שלו
+    if (res.scope !== "ALL" && !(res.frameworks.length > 1 && (rpFw === "ALL" || res.frameworks.includes(rpFw)))) rpFw = res.frameworks.length > 1 ? "ALL" : res.frameworks[0]; // קצין רואה רק את המסגרות שלו
     document.getElementById("rpLoading").classList.add("hidden");
     document.getElementById("rpBody").classList.remove("hidden");
     document.getElementById("rpPeriod").textContent = `תקופת המילואים: ${res.period.start} - ${res.period.end} · ${res.period.days} ימים`;
@@ -6080,8 +6094,8 @@
       `<div class="rp-stat no"><b>${cnt("לא מגיע")}</b><span>לא מגיעים</span></div>` +
       `<div class="rp-stat days"><b>${inFw.reduce((a, r) => a + r.days, 0)}</b><span>ימי אדם</span></div>`;
     const fws = rpData.frameworks.filter(f => rows.some(r => r.framework === f));
-    document.getElementById("rpFwChips").classList.toggle("hidden", rpData.scope !== "ALL");
-    document.getElementById("rpFwChips").innerHTML = [["ALL", "כל הפלוגה", rows.length]].concat(fws.map(f => [f, f, rows.filter(r => r.framework === f).length]))
+    document.getElementById("rpFwChips").classList.toggle("hidden", rpData.frameworks.length < 2);
+    document.getElementById("rpFwChips").innerHTML = [["ALL", rpData.scope === "ALL" ? "כל הפלוגה" : "הכל", rows.length]].concat(fws.map(f => [f, f, rows.filter(r => r.framework === f).length]))
       .map(([k, label, n]) => `<span class="rp-chip ${rpFw === k ? "on" : ""}" data-k="${escapeHtml(k)}" onclick="rpFw=this.dataset.k;renderRp()">${escapeHtml(label)} (${n})</span>`).join("");
     document.getElementById("rpStChips").innerHTML = [["ALL", "הכל"], ["מגיע", "מגיע"], ["מגיע חלקית", "חלקית"], ["לא מגיע", "לא מגיע"]]
       .map(([k, label]) => `<span class="rp-chip ${rpSt === k ? "on" : ""}" data-k="${k}" onclick="rpSt=this.dataset.k;renderRp()">${label}</span>`).join("");
@@ -6112,7 +6126,7 @@
     document.getElementById("rpPn").value = r ? r.pn : "";
     document.getElementById("rpFw").innerHTML = rpData.frameworks.map(f => `<option value="${escapeHtml(f)}">${escapeHtml(f)}</option>`).join("");
     document.getElementById("rpFw").value = r ? r.framework : (rpFw !== "ALL" ? rpFw : rpData.frameworks[0]);
-    document.getElementById("rpFw").disabled = rpData.scope !== "ALL";
+    document.getElementById("rpFw").disabled = rpData.frameworks.length < 2;
     document.getElementById("rpNote").value = r ? r.note : "";
     document.getElementById("rpDeleteBtn").classList.toggle("hidden", !r);
     renderRpEdit();
