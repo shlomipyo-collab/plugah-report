@@ -4536,8 +4536,9 @@
 
   // --- אירועים ---
   function hmFormOpen(mode, entryId) {
-    const last = hmData.events[0];
-    if (mode === "edit") {
+    const last = hmData.events.find(x => !x.closed) || hmData.events[0];
+    if (mode === "close") hmForm = { mode, eventId: entryId, time: hmHM(Date.now()), text: "" };
+    else if (mode === "edit") {
       const ev = hmData.events.find(x => x.entries.some(y => y.eid === entryId)), e = ev.entries.find(y => y.eid === entryId);
       hmForm = { mode, entryId, time: hmHM(e.at), date: hmDay(e.at).split("/").reverse().join("-"), type: e.type, reporter: e.reporter, phone: e.phone, text: e.text, id: ev.id };
     } else hmForm = { mode, eventId: mode === "update" && last ? last.id : null, time: hmHM(Date.now()), type: mode === "update" && last ? last.type : "", reporter: "", phone: "", text: "" };
@@ -4547,10 +4548,15 @@
   function hmFormKeep() { ["time", "date", "reporter", "phone", "text"].forEach(k => { const el = document.getElementById("hmf_" + k); if (el) hmForm[k] = el.value; }); }
   function hmFormSet(k, v) { hmFormKeep(); hmForm[k] = v; if (k === "eventId") hmForm.type = hmData.events.find(e => e.id === v).type; hmRender(); }
   const hmEvTitle = e => { const t = e.entries[0].text.split("\n")[0]; return t.length > 70 ? t.slice(0, 70) + "..." : t; };
+  const hmPick = () => hmData.events.filter((e, i) => i < 5 || !e.closed); // חמשת האחרונים, וכל מה שעוד פתוח
   function hmFormHtml() {
     const f = hmForm;
+    if (f.mode === "close") return `<div class="item-box" id="hmFormBox"><b>סגירת אירוע ${f.eventId}</b><div class="mc-muted">${escapeHtml(hmEvTitle(hmData.events.find(e => e.id === f.eventId)))}</div>
+      <label for="hmf_time">שעת סגירה</label><input type="time" id="hmf_time" value="${escapeHtml(f.time)}">
+      <label for="hmf_text">סיכום (לא חובה)</label><textarea id="hmf_text" rows="3" maxlength="3000">${escapeHtml(f.text)}</textarea>
+      <div class="btn-row"><button type="button" class="btn-action btn-success" onclick="hmClose(this)">סגירת האירוע</button><button type="button" class="btn-action btn-secondary" onclick="hmForm=null;hmRender()">ביטול</button></div></div>`;
     return `<div class="item-box" id="hmFormBox"><b>${f.mode === "new" ? "אירוע חדש" : f.mode === "update" ? "עדכון אירוע" : `תיקון דיווח באירוע ${f.id}`}</b>
-      ${f.mode === "update" ? `<label>לאיזה אירוע</label><div class="hm-pick">${hmData.events.slice(0, 5).map(e => `<button type="button" class="${e.id === f.eventId ? "on" : ""}" onclick="hmFormSet('eventId', ${e.id})"><b>${e.id}</b> ${escapeHtml(hmEvTitle(e))}<span class="mc-muted">${fmtTime(e.at)} · ${escapeHtml(e.type)}</span></button>`).join("")}</div>` : ""}
+      ${f.mode === "update" ? `<label>לאיזה אירוע</label><div class="hm-pick">${hmPick().map(e => `<button type="button" class="${e.id === f.eventId ? "on" : ""}" onclick="hmFormSet('eventId', ${e.id})"><b>${e.id}</b> ${escapeHtml(hmEvTitle(e))}<span class="mc-muted">${fmtTime(e.at)} · ${escapeHtml(e.type)} · ${e.closed ? "סגור" : "פתוח"}</span></button>`).join("")}</div>` : ""}
       <div class="hm-two"><div><label for="hmf_time">שעה</label><input type="time" id="hmf_time" value="${escapeHtml(f.time)}"></div>${f.mode === "edit" ? `<div><label for="hmf_date">תאריך</label><input type="date" id="hmf_date" value="${escapeHtml(f.date)}"></div>` : ""}</div>
       <label>סוג</label><div class="hm-type">${["אמת", "תרגול"].map(t => `<button type="button" class="${f.type === t ? "on" : ""}${t === "אמת" ? " real" : ""}" onclick="hmFormSet('type', '${t}')">${t === "אמת" ? "אירוע אמת" : t}</button>`).join("")}</div>
       <label for="hmf_reporter">מי המדווח</label><input type="text" id="hmf_reporter" maxlength="60" value="${escapeHtml(f.reporter)}" autocomplete="off">
@@ -4558,6 +4564,12 @@
       <label for="hmf_text">דיווח</label><textarea id="hmf_text" rows="5" maxlength="3000">${escapeHtml(f.text)}</textarea>
       <div class="btn-row"><button type="button" class="btn-action btn-success" onclick="hmFormSave(this)">שמירה</button><button type="button" class="btn-action btn-secondary" onclick="hmForm=null;hmRender()">ביטול</button></div></div>`;
   }
+  function hmClose(btn) {
+    hmFormKeep();
+    if (!hmForm.time) { toast("יש לרשום שעה", "err"); return; }
+    hmDo({ action: "hamal_event", mode: "close", eventId: hmForm.eventId, time: hmForm.time, text: hmForm.text }, btn, () => { hmForm = null; });
+  }
+  function hmReopen(id, btn) { confirmModal("פתיחה מחדש", `לפתוח מחדש את אירוע ${id}?`, "פתיחה", () => hmDo({ action: "hamal_event", mode: "reopen", eventId: id }, btn)); }
   function hmFormSave(btn) {
     hmFormKeep();
     const f = hmForm, bad = !f.time ? "יש לרשום שעה" : !f.type ? "יש לסמן אירוע אמת או תרגול" : !f.reporter.trim() ? "יש לרשום מי המדווח" : !f.text.trim() ? "יש לכתוב את הדיווח" : "";
@@ -4568,28 +4580,30 @@
   function hmWaText(e) {
     const d0 = hmDay(e.at);
     return `*${e.type === "אמת" ? "🚨 אירוע אמת" : "🔵 תרגול"} | אירוע ${e.id}*\nמסייעת 8109, ${homeDayName(d0)} ${d0}\n\n` +
-      e.entries.map((r, i) => `*${hmDay(r.at) !== d0 ? hmDay(r.at).slice(0, 5) + " " : ""}${hmHM(r.at)}${i ? " | עדכון" : ""}*\n${r.text}\n_מדווח: ${r.reporter}_`).join("\n\n");
+      e.entries.map((r, i) => `*${hmDay(r.at) !== d0 ? hmDay(r.at).slice(0, 5) + " " : ""}${hmHM(r.at)}${i ? " | עדכון" : ""}*\n${r.text}\n_מדווח: ${r.reporter}_`).join("\n\n") +
+      (e.closed ? `\n\n*✅ האירוע נסגר ב-${hmDay(e.closed.at) !== d0 ? hmDay(e.closed.at).slice(0, 5) + " " : ""}${hmHM(e.closed.at)}*${e.closed.text ? "\n" + e.closed.text : ""}` : "\n\n*האירוע עדיין פתוח*");
   }
   function hmShare(id) { window.open("https://api.whatsapp.com/send?text=" + encodeURIComponent(hmWaText(hmData.events.find(e => e.id === id))), "_blank"); }
   function hmEventsHtml() {
-    const can = hmData.can, week = hmData.events.filter(e => e.last >= hmData.weekAgo), days = [];
+    const can = hmData.can, week = hmData.events.filter(e => e.last >= hmData.weekAgo || !e.closed), days = [], open = week.filter(e => !e.closed).length;
     week.slice().sort((a, b) => b.at - a.at).forEach(e => { const d = hmDay(e.at); let x = days.find(y => y.d === d); if (!x) days.push(x = { d, list: [] }); x.list.push(e); });
     let h = "";
     if (can) h += hmForm ? hmFormHtml() : `<div class="btn-row"><button type="button" class="btn-action btn-success" onclick="hmFormOpen('new')">אירוע חדש</button>${hmData.events.length ? '<button type="button" class="btn-action btn-secondary" onclick="hmFormOpen(\'update\')">עדכון אירוע</button>' : ""}</div>`;
-    h += `<div class="home-sec">יומן מבצעים, שבוע אחרון</div>`;
+    h += `<div class="home-sec">יומן מבצעים, שבוע אחרון${open ? ` <span class="cnt">פתוחים: ${open}</span>` : ""}</div>`;
     if (!days.length) return h + '<div class="item-box" style="text-align:center;color:var(--ink-muted);">אין אירועים בשבוע האחרון.</div>';
-    return h + days.map(x => `<div class="hm-day">${escapeHtml(homeDayName(x.d))} ${x.d.slice(0, 5)}</div>${x.list.map(e => `<div class="item-box hm-ev"><div class="hm-evh"><b>אירוע ${e.id}</b><span class="chip ${e.type === "אמת" ? "bad" : "info"}">${escapeHtml(e.type)}</span></div>
+    return h + days.map(x => `<div class="hm-day">${escapeHtml(homeDayName(x.d))} ${x.d.slice(0, 5)}</div>${x.list.map(e => `<div class="item-box hm-ev"><div class="hm-evh"><b>אירוע ${e.id}</b><span><span class="chip ${e.type === "אמת" ? "bad" : "info"}">${escapeHtml(e.type)}</span> <span class="chip ${e.closed ? "ok" : "warn"}">${e.closed ? "סגור" : "פתוח"}</span></span></div>
       ${e.entries.map(r => `<div class="hm-rep"><span class="hm-t">${hmHM(r.at)}</span><div class="hm-x">${hmDay(r.at) !== x.d ? `<span class="mc-muted">${hmDay(r.at).slice(0, 5)} </span>` : ""}<span class="hm-txt">${escapeHtml(r.text)}</span>
         <div class="mc-muted">מדווח: ${escapeHtml(r.reporter)}${r.phone ? " · " + hmTel(r.phone) : ""}${r.type !== e.type ? " · " + escapeHtml(r.type) : ""} · רשם: ${escapeHtml(r.by)}${r.fixed ? ` · תוקן ${fmtTime(r.fixed.at)} (${escapeHtml(r.fixed.by)})` : ""}</div></div>
         ${can ? `<button type="button" class="btn-mini" onclick="hmFormOpen('edit', '${escapeHtml(r.eid)}')">עריכה</button>` : ""}</div>`).join("")}
-      <button type="button" class="btn-action btn-wa hm-wa" onclick="hmShare(${e.id})">שליחה לווטסאפ</button></div>`).join("")}`).join("");
+      ${e.closed ? `<div class="hm-rep"><span class="hm-t">${hmHM(e.closed.at)}</span><div class="hm-x"><b>האירוע נסגר</b>${e.closed.text ? `<div class="hm-txt">${escapeHtml(e.closed.text)}</div>` : ""}<div class="mc-muted">${hmDay(e.closed.at) !== x.d ? hmDay(e.closed.at).slice(0, 5) + " · " : ""}סגר: ${escapeHtml(e.closed.by)}</div></div>${can ? `<button type="button" class="btn-mini" onclick="hmReopen(${e.id}, this)">פתיחה מחדש</button>` : ""}</div>` : ""}
+      <div class="btn-row">${can && !e.closed ? `<button type="button" class="btn-action btn-secondary hm-wa" onclick="hmFormOpen('close', ${e.id})">סגירת אירוע</button>` : ""}<button type="button" class="btn-action btn-wa hm-wa" onclick="hmShare(${e.id})">שליחה לווטסאפ</button></div></div>`).join("")}`).join("");
   }
 
   // --- חפיפה ---
   function hmHandNew() {
     const s = hmData.shift, last = hmData.handovers[0], from = s ? s.since - 60000 : Date.now() - 8 * 3600000;
     const evs = [].concat(...hmData.events.map(e => e.entries.filter(r => r.at >= from).map(r => ({ at: r.at, t: `${hmHM(r.at)} אירוע ${e.id} (${r.type}): ${r.text.split("\n")[0].slice(0, 120)}` })))).sort((a, b) => a.at - b.at);
-    hmHand = { time: hmHM(Date.now()), down: s ? s.name : hmData.me, up: "", events: evs.map(e => e.t).join("\n"), transfer: "", phones: last ? last.phones : "", notes: "" };
+    hmHand = { time: hmHM(Date.now()), down: s ? s.name : hmData.me, up: "", events: evs.map(e => e.t).join("\n"), transfer: hmData.events.filter(e => !e.closed).map(e => `אירוע ${e.id} עדיין פתוח: ${hmEvTitle(e)}`).reverse().join("\n"), phones: last ? last.phones : "", notes: "" };
     hmRender();
   }
   function hmHandKeep() { if (hmHand) Object.keys(hmHand).forEach(k => { const el = document.getElementById("hmh_" + k); if (el) hmHand[k] = el.value; }); }
