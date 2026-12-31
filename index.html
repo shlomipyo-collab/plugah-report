@@ -509,6 +509,17 @@
     .gear-add { border: 1px solid var(--line-strong); border-radius: var(--radius-md); padding: 10px 12px; margin: 12px 0; }
     .gear-add > summary { font-weight: 700; color: var(--olive); cursor: pointer; }
     #mcSearch { width: 100%; box-sizing: border-box; min-height: 42px; margin: 8px 0 0; border: 1px solid var(--line-strong); border-radius: var(--radius-md); padding: 0 12px; font: inherit; background: var(--surface); color: var(--ink); }
+    .hm-shift.on { background:var(--olive-soft); border-color:var(--olive); } .hm-shift .btn-action { margin-top:10px; } .hm-end { margin-top:10px; }
+    .hm-task, .hm-rep { display:flex; align-items:flex-start; gap:10px; }
+    .hm-task { background:var(--surface); border:1px solid var(--line); border-inline-start:4px solid var(--line-strong); border-radius:var(--radius-md); padding:10px 12px; margin-bottom:8px; }
+    .hm-task.due { border-inline-start-color:var(--warn); } .hm-task.late { border-inline-start-color:var(--signal); background:var(--signal-soft); } .hm-task.done { border-inline-start-color:var(--ok); }
+    .hm-t { font-weight:700; font-variant-numeric:tabular-nums; } .hm-x { flex:1; min-width:0; overflow-wrap:anywhere; } .hm-task .btn-mini, .hm-rep .btn-mini { flex:none; }
+    .hm-done summary { cursor:pointer; padding:10px 2px; font-weight:600; } .hm-day { font-weight:700; margin:14px 2px 8px; }
+    .hm-evh { display:flex; justify-content:space-between; align-items:center; } .hm-rep { border-top:1px solid var(--line); padding-top:8px; margin-top:8px; } .hm-txt { white-space:pre-wrap; overflow-wrap:anywhere; }
+    .hm-two { display:flex; gap:10px; } .hm-two > div { flex:1; min-width:0; }
+    .hm-type { display:flex; gap:8px; } .hm-type button, .hm-pick button { font:inherit; color:var(--ink); background:var(--surface); border:1px solid var(--line-strong); border-radius:var(--radius-md); padding:10px 12px; }
+    .hm-type button { flex:1; min-height:44px; } .hm-type .on, .hm-pick .on { border-color:var(--olive); box-shadow:inset 0 0 0 1px var(--olive); background:var(--olive-soft); font-weight:600; } .hm-type .real.on { border-color:var(--signal); box-shadow:inset 0 0 0 1px var(--signal); background:var(--signal-soft); }
+    .hm-pick button { display:block; width:100%; text-align:right; margin-bottom:6px; } .hm-pick .mc-muted { display:block; font-weight:400; } .hm-hl { margin-top:10px; } #hmBody a { color:var(--olive); }
     .ammo-chips { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0; }
     .ammo-chips button { padding:8px 14px; border:1px solid var(--ink-muted); border-radius:18px; background:transparent; color:var(--ink); font-family:inherit; font-size:0.95rem; }
     .ammo-chips button.on { background:var(--olive); color:#fff; border-color:var(--olive); }
@@ -729,6 +740,16 @@
       <div id="gearTabs" class="mc-chips" style="flex-wrap:wrap;"></div>
       <div id="gearStatus" class="status-box"></div>
       <div id="gearBody" style="margin-top:10px;"></div>
+    </div>
+  </div>
+
+  <!-- חמ"ל -->
+  <div id="screenHamal" class="narrow-wrap hidden">
+    <div class="card">
+      <h2>חמ"ל</h2>
+      <div id="hmTabs" class="mc-chips" style="flex-wrap:wrap;"><button type="button" data-t="shift" onclick="hmGo('shift')">משמרת</button><button type="button" data-t="events" onclick="hmGo('events')">אירועים</button><button type="button" data-t="hand" onclick="hmGo('hand')">חפיפה</button></div>
+      <div id="hmStatus" class="status-box"></div>
+      <div id="hmBody" style="margin-top:10px;"></div>
     </div>
   </div>
 
@@ -1611,7 +1632,7 @@
   }
 
   // ניסיון חוזר שקט: כשהשרת עמוס (השמירה עוד לא התחילה, בטוח לנסות שוב), או כשקריאת נתונים נכשלה מהר
-  const RETRY_READS = /^(get_|home_status|radio_status|mandatory_get|attendance_form|attendance_company_plan|gear_get|reserve_plan_get|lionet_status|shavzakon_init|shavzakon_list|shavzak_get_)/;
+  const RETRY_READS = /^(get_|home_status|radio_status|mandatory_get|attendance_form|attendance_company_plan|gear_get|hamal_get|reserve_plan_get|lionet_status|shavzakon_init|shavzakon_list|shavzak_get_)/;
   async function apiCall(payload, timeoutMs, opts) {
     for (let i = 0; ; i++) {
       const t0 = Date.now();
@@ -2148,7 +2169,7 @@
 
   function hideAllScreens() {
     ["screenLogin", "screenHub", "screenHome", "screenPush", "screenShavzakView", "screenSignatures", "screenAttendance",
-     "screenMaflag", "screenReports", "screenShavzakBuilder", "screenAdmin", "screenRadio", "screenShavzakon", "screenReservePlan", "screenLionet", "screenLionetReport", "screenMandatory", "screenGear"]
+     "screenMaflag", "screenReports", "screenShavzakBuilder", "screenAdmin", "screenRadio", "screenShavzakon", "screenReservePlan", "screenLionet", "screenLionetReport", "screenMandatory", "screenGear", "screenHamal"]
       .forEach(id => document.getElementById(id).classList.add("hidden"));
   }
 
@@ -2253,7 +2274,7 @@
     const p = (currentUser && currentUser.permissions) || {};
     const map = { home: !isPlainSoldier(), shavzak_view: true, radio: true, signatures: true, shavzakon: p.shavzakon || p.adminPanel,
       attendance: p.attendanceReport || p.adminPanel, reserve: p.reservePlan || p.adminPanel,
-      shavzak_build: canBuildShavzak(), gear: canGear(), lionet: canLionet(), lionet_report: p.commsReports || p.adminPanel, radio_report: p.commsReports || p.adminPanel };
+      shavzak_build: canBuildShavzak(), gear: canGear(), hamal: canHamal(), lionet: canLionet(), lionet_report: p.commsReports || p.adminPanel, radio_report: p.commsReports || p.adminPanel };
     return Boolean(map[key]);
   }
   const OLD_SHV_KEYS = ["shavzak_platoon", "shavzak_officers", "shavzak_final"];
@@ -2405,6 +2426,7 @@
     if (!plain) {
       if (p.reservePlan || p.adminPanel) tabs.push({ key: "reserve", label: "הערכות", icon: HUB_ICONS.reserve });
       else if (p.attendanceReport) tabs.push({ key: "attendance", label: "נוכחות", icon: HUB_ICONS.attendance });
+      else if (p.hamal) tabs.push({ key: "hamal", label: "חמ\"ל", icon: HUB_ICONS.hamal });
       else tabs.push({ key: "signatures", label: "חתימות", icon: HUB_ICONS.signatures });
     }
     if (canMandatory()) tabs.splice(tabs.length - (p.adminPanel ? 0 : 1), 0, { key: "mandatory", label: "תכני חובה", icon: HUB_ICONS.mandatory });
@@ -2571,6 +2593,7 @@
       attendance: svg('<circle cx="9" cy="8" r="3.2"></circle><path d="M3.5 19c.6-3 2.8-4.6 5.5-4.6s4.9 1.6 5.5 4.6"></path><path d="M15.5 5.2a3 3 0 0 1 0 5.6M17 14.6c1.8.5 3 1.9 3.5 4.4"></path>'),
       maflag: svg('<path d="M21 8l-9-5-9 5 9 5 9-5z"></path><path d="M3 8v8l9 5 9-5V8"></path><path d="M12 13v8"></path>'),
       gear: svg('<rect x="3" y="7" width="18" height="13" rx="2"></rect><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><path d="M3 12h18M12 11v3"></path>'),
+      hamal: svg('<rect x="3" y="4" width="18" height="12" rx="2"></rect><path d="M8 20h8M12 16v4"></path><path d="M7 10h2.5l1.5-3 2 6 1.5-3H17"></path>'),
       radio_report: svg('<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"></path>'),
       lionet: svg('<rect x="6" y="2.5" width="12" height="19" rx="2.5"></rect><path d="M10 18.5h4"></path><path d="M9.5 10.5l2 2 3.5-3.5"></path>'),
       lionet_report: svg('<rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M7 9h4M7 13h4M7 17h4"></path><path d="M14 9l1.2 1.2L17.5 8M14 14.5h3.5"></path>'),
@@ -2625,6 +2648,7 @@
       { show: Boolean(perms.attendanceReport), icon: "", title: "נוכחות", desc: perms.attendanceAllCompany ? "כל הפלוגה" : (perms.allowedAttendanceFrameworks || []).join(", "), key: "attendance" },
       { show: Boolean(perms.maflagReturns), icon: "", title: "זיכויים", desc: "ציוד ודוחות", key: "maflag" },
       { show: canGear(), icon: "", title: perms.maflagReturns || perms.gearMedic ? "ציוד פלוגה" : perms.gearBunker ? "תחמושת" : "ציוד מחלקתי", desc: perms.maflagReturns ? "מלאי והחתמות" : perms.gearBunker ? "משימות ובונקר" : "חתימה והחתמת חיילים", key: "gear" },
+      { show: canHamal(), icon: "", title: "חמ\"ל", desc: perms.hamal ? "משמרת, אירועים וחפיפה" : "אירועים, חפיפות ושעון לחימה", key: "hamal" },
       { show: canLionet(), icon: "", title: "ליונט", desc: "דיווח יומי", key: "lionet" },
       { show: Boolean(perms.commsReports || perms.adminPanel), icon: "", title: "דוח קשרים", desc: "מיקום ותנועות", key: "radio_report" },
       { show: Boolean(perms.commsReports || perms.adminPanel), icon: "", title: "דוח ליונטים", desc: "דיווח יומי ומצבה", key: "lionet_report" },
@@ -2651,7 +2675,7 @@
     mcQ.clear(); clearTimeout(mcTimer);
     { const pt = lsGet("pushToken"); if (authToken && pt) { apiCall({ action: "push_unregister", fcmToken: pt }); lsSet("pushRegFor", ""); } }
     if (authToken && !silent) apiCall({ action: "logout" });
-    currentUser = null; authToken = null; shvState = null; sharedDB = null; soldierGearData = null; mafLoadedSoldier = null; gearData = null;
+    currentUser = null; authToken = null; shvState = null; sharedDB = null; soldierGearData = null; mafLoadedSoldier = null; gearData = null; hmData = null; hmForm = null; hmHand = null;
     mobileWarningShown = false; shvForceSkeletonEdit = false;
     clearSession();
     document.getElementById("userProfileBar").classList.add("hidden");
@@ -2708,6 +2732,11 @@
     } else if (screenKey === "attendance") {
       document.getElementById("screenAttendance").classList.remove("hidden");
       await loadAttendanceScreen();
+    } else if (screenKey === "hamal") {
+      document.getElementById("screenHamal").classList.remove("hidden");
+      hmForm = null; hmTab = "shift";
+      if (hmData) hmRender();
+      await loadHamal();
     } else if (screenKey === "gear") {
       document.getElementById("screenGear").classList.remove("hidden");
       gearData = null;
@@ -4393,6 +4422,152 @@
     setBtnBusy(btn, false);
     showBox("soldierActionStatus", r.message, isOk(r));
     if (isOk(r)) await loadSoldierGearScreen(true);
+  }
+
+  // ==========================================
+  // חמ"ל: משמרת ושעון לחימה, יומן אירועים, חפיפה
+  // ==========================================
+  let hmData = null, hmTab = "shift", hmForm = null, hmHand = null, hmBusy = false;
+  function canHamal() { const p = (currentUser && currentUser.permissions) || {}; return Boolean(p.hamal || p.hamalView); }
+  const hmHM = ms => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+  const hmDay = ms => { const d = new Date(ms); return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`; };
+  const hmTel = n => n ? `<a href="tel:${escapeHtml(n.replace(/[^\d+*]/g, ""))}" dir="ltr">${escapeHtml(n)}</a>` : "";
+  const hmTels = t => escapeHtml(t).replace(/\+?\d[\d-]{7,14}\d/g, m => `<a href="tel:${m.replace(/-/g, "")}" dir="ltr">${m}</a>`);
+
+  async function loadHamal(quiet) {
+    if (!quiet) { hideBox("hmStatus"); if (!hmData) document.getElementById("hmBody").innerHTML = '<div class="loading-msg">טוען...</div>'; }
+    const res = await apiCall({ action: "hamal_get" });
+    if (currentScreen !== "hamal") return;
+    if (!isOk(res)) { if (!quiet) { document.getElementById("hmBody").innerHTML = ""; showBox("hmStatus", res.message || "שגיאה בטעינה", false); } return; }
+    hmData = res;
+    hmRender();
+  }
+  // רענון שקט כל 2 דקות כשמסך המשמרת פתוח
+  setInterval(() => { if (currentUser && currentScreen === "hamal" && hmTab === "shift" && !hmBusy && document.visibilityState === "visible") loadHamal(true); }, 120000);
+  function hmGo(t) { hmTab = t; hmForm = null; hideBox("hmStatus"); hmRender(); }
+  function hmRender() {
+    if (!hmData) return;
+    document.querySelectorAll("#hmTabs button").forEach(b => b.classList.toggle("on", b.dataset.t === hmTab));
+    document.getElementById("hmBody").innerHTML = { shift: hmShiftHtml, events: hmEventsHtml, hand: hmHandHtml }[hmTab]();
+  }
+  async function hmDo(payload, btn, after) {
+    if (hmBusy) return;
+    hmBusy = true; setBtnBusy(btn, true, "שומר...");
+    const res = await apiCall(payload);
+    setBtnBusy(btn, false); hmBusy = false;
+    if (isOk(res)) { toast(res.message, "ok"); hideBox("hmStatus"); if (after) after(); if (currentScreen === "hamal") await loadHamal(true); }
+    else if (!res.onShift && currentScreen === "hamal") { showBox("hmStatus", res.message || "שגיאה", false); toast(res.message || "שגיאה", "err"); }
+    return res;
+  }
+
+  // --- משמרת ושעון לחימה ---
+  function hmShiftHtml() {
+    const s = hmData.shift, now = Date.now(), can = hmData.can, mine = Boolean(s && s.mine);
+    let h = `<div class="item-box hm-shift${mine ? " on" : ""}"><b>${s ? (mine ? "המשמרת שלך" : `במשמרת: ${escapeHtml(s.name)}`) : "אין חמ\"ליסט במשמרת"}</b>
+      ${s ? `<div class="mc-muted">מ-${fmtTime(s.since)} · ${s.handedAt ? `עבר חפיפה ב-${hmHM(s.handedAt)}` : "עוד לא סומנה חפיפה"}</div>` : ""}
+      ${can && !mine ? '<button type="button" class="btn-action btn-success" onclick="hmStart(this)">אני במשמרת</button>' : ""}
+      ${mine && !s.handedAt ? '<div class="btn-row"><button type="button" class="btn-action btn-success" onclick="hmDo({ action: \'hamal_shift\', op: \'handed\' }, this)">עברתי חפיפה</button><button type="button" class="btn-action btn-secondary" onclick="hmGo(\'hand\')">לחפיפה האחרונה</button></div>' : ""}
+      ${mine ? '<button type="button" class="btn-mini hm-end" onclick="hmEnd(this)">סיום משמרת</button>' : ""}</div>`;
+    const t = hmData.tasks, row = x => hmTaskHtml(x, mine, now);
+    const open = t.filter(x => !x.done && x.due <= now), next = t.filter(x => !x.done && x.due > now), done = t.filter(x => x.done).reverse();
+    h += `<div class="home-sec">שעון לחימה <span class="cnt${open.length ? "" : " zero"}">${open.length}</span></div>`;
+    h += open.length ? open.map(row).join("") : '<div class="todo-empty">הכול סומן עד עכשיו</div>';
+    if (next.length) h += `<div class="home-sec">בשעות הקרובות</div>${next.map(row).join("")}`;
+    if (done.length) h += `<details class="hm-done"><summary>בוצעו (${done.length})</summary>${done.map(row).join("")}</details>`;
+    return h;
+  }
+  function hmTaskHtml(x, mine, now) {
+    const late = !x.done && now - x.due > 15 * 60000, ready = x.due - now <= hmData.early * 60000;
+    const btn = !mine ? "" : x.done ? `<button type="button" class="btn-mini" onclick="hmTask('${escapeHtml(x.key)}', false, this)">ביטול</button>`
+      : ready ? `<button type="button" class="btn-mini home" onclick="hmTask('${escapeHtml(x.key)}', true, this)">בוצע</button>` : "";
+    return `<div class="hm-task${x.done ? " done" : late ? " late" : x.due <= now ? " due" : ""}"><span class="hm-t">${hmHM(x.due)}</span><div class="hm-x">${escapeHtml(x.text)}${x.hint ? `<div class="mc-muted">${escapeHtml(x.hint)}</div>` : ""}${x.done ? `<div class="mc-muted">${escapeHtml(x.done.by)}, ${hmHM(x.done.at)}</div>` : ""}</div>${btn}</div>`;
+  }
+  function hmTask(key, done, btn) { hmDo({ action: "hamal_task", key, done }, btn); }
+  async function hmStart(btn) {
+    const go = async replace => {
+      const r = await hmDo({ action: "hamal_shift", op: "start", replace }, btn);
+      if (r && r.onShift) confirmModal("החלפת משמרת", `${r.onShift} רשום עכשיו במשמרת. להחליף אותו?`, "אני מחליף", () => go(true));
+    };
+    go(false);
+  }
+  function hmEnd(btn) {
+    const open = hmData.tasks.filter(x => !x.done && x.due <= Date.now()).length;
+    confirmModal("סיום משמרת", (open ? `יש ${open} משימות שלא סומנו.\n` : "") + "אחרי הסיום לא תקבל התראות של שעון הלחימה. אם מישהו מחליף אותך, מספיק שהוא ילחץ \"אני במשמרת\".", "סיום", () => hmDo({ action: "hamal_shift", op: "end" }, btn));
+  }
+
+  // --- אירועים ---
+  function hmFormOpen(mode, entryId) {
+    const last = hmData.events[0];
+    if (mode === "edit") {
+      const ev = hmData.events.find(x => x.entries.some(y => y.eid === entryId)), e = ev.entries.find(y => y.eid === entryId);
+      hmForm = { mode, entryId, time: hmHM(e.at), date: hmDay(e.at).split("/").reverse().join("-"), type: e.type, reporter: e.reporter, phone: e.phone, text: e.text, id: ev.id };
+    } else hmForm = { mode, eventId: mode === "update" && last ? last.id : null, time: hmHM(Date.now()), type: mode === "update" && last ? last.type : "", reporter: "", phone: "", text: "" };
+    hmRender();
+    document.getElementById("hmFormBox").scrollIntoView({ block: "start", behavior: "smooth" });
+  }
+  function hmFormKeep() { ["time", "date", "reporter", "phone", "text"].forEach(k => { const el = document.getElementById("hmf_" + k); if (el) hmForm[k] = el.value; }); }
+  function hmFormSet(k, v) { hmFormKeep(); hmForm[k] = v; if (k === "eventId") hmForm.type = hmData.events.find(e => e.id === v).type; hmRender(); }
+  const hmEvTitle = e => { const t = e.entries[0].text.split("\n")[0]; return t.length > 70 ? t.slice(0, 70) + "..." : t; };
+  function hmFormHtml() {
+    const f = hmForm;
+    return `<div class="item-box" id="hmFormBox"><b>${f.mode === "new" ? "אירוע חדש" : f.mode === "update" ? "עדכון אירוע" : `תיקון דיווח באירוע ${f.id}`}</b>
+      ${f.mode === "update" ? `<label>לאיזה אירוע</label><div class="hm-pick">${hmData.events.slice(0, 5).map(e => `<button type="button" class="${e.id === f.eventId ? "on" : ""}" onclick="hmFormSet('eventId', ${e.id})"><b>${e.id}</b> ${escapeHtml(hmEvTitle(e))}<span class="mc-muted">${fmtTime(e.at)} · ${escapeHtml(e.type)}</span></button>`).join("")}</div>` : ""}
+      <div class="hm-two"><div><label for="hmf_time">שעה</label><input type="time" id="hmf_time" value="${escapeHtml(f.time)}"></div>${f.mode === "edit" ? `<div><label for="hmf_date">תאריך</label><input type="date" id="hmf_date" value="${escapeHtml(f.date)}"></div>` : ""}</div>
+      <label>סוג</label><div class="hm-type">${["אמת", "תרגול"].map(t => `<button type="button" class="${f.type === t ? "on" : ""}${t === "אמת" ? " real" : ""}" onclick="hmFormSet('type', '${t}')">${t === "אמת" ? "אירוע אמת" : t}</button>`).join("")}</div>
+      <label for="hmf_reporter">מי המדווח</label><input type="text" id="hmf_reporter" maxlength="60" value="${escapeHtml(f.reporter)}" autocomplete="off">
+      <label for="hmf_phone">טלפון (לא חובה)</label><input type="text" id="hmf_phone" inputmode="tel" dir="ltr" maxlength="25" style="text-align:right;" value="${escapeHtml(f.phone)}" autocomplete="off">
+      <label for="hmf_text">דיווח</label><textarea id="hmf_text" rows="5" maxlength="3000">${escapeHtml(f.text)}</textarea>
+      <div class="btn-row"><button type="button" class="btn-action btn-success" onclick="hmFormSave(this)">שמירה</button><button type="button" class="btn-action btn-secondary" onclick="hmForm=null;hmRender()">ביטול</button></div></div>`;
+  }
+  function hmFormSave(btn) {
+    hmFormKeep();
+    const f = hmForm, bad = !f.time ? "יש לרשום שעה" : !f.type ? "יש לסמן אירוע אמת או תרגול" : !f.reporter.trim() ? "יש לרשום מי המדווח" : !f.text.trim() ? "יש לכתוב את הדיווח" : "";
+    if (bad) { toast(bad, "err"); return; }
+    hmDo({ action: "hamal_event", mode: f.mode, eventId: f.eventId, entryId: f.entryId, time: f.time, date: f.date, type: f.type, reporter: f.reporter, phone: f.phone, text: f.text }, btn, () => { hmForm = null; });
+  }
+  function hmEventsHtml() {
+    const can = hmData.can, week = hmData.events.filter(e => e.last >= hmData.weekAgo), days = [];
+    week.slice().sort((a, b) => b.at - a.at).forEach(e => { const d = hmDay(e.at); let x = days.find(y => y.d === d); if (!x) days.push(x = { d, list: [] }); x.list.push(e); });
+    let h = "";
+    if (can) h += hmForm ? hmFormHtml() : `<div class="btn-row"><button type="button" class="btn-action btn-success" onclick="hmFormOpen('new')">אירוע חדש</button>${hmData.events.length ? '<button type="button" class="btn-action btn-secondary" onclick="hmFormOpen(\'update\')">עדכון אירוע</button>' : ""}</div>`;
+    h += `<div class="home-sec">יומן אירועים, שבוע אחרון</div>`;
+    if (!days.length) return h + '<div class="item-box" style="text-align:center;color:var(--ink-muted);">אין אירועים בשבוע האחרון.</div>';
+    return h + days.map(x => `<div class="hm-day">${escapeHtml(homeDayName(x.d))} ${x.d.slice(0, 5)}</div>${x.list.map(e => `<div class="item-box hm-ev"><div class="hm-evh"><b>אירוע ${e.id}</b><span class="chip ${e.type === "אמת" ? "bad" : "info"}">${escapeHtml(e.type)}</span></div>
+      ${e.entries.map(r => `<div class="hm-rep"><span class="hm-t">${hmHM(r.at)}</span><div class="hm-x">${hmDay(r.at) !== x.d ? `<span class="mc-muted">${hmDay(r.at).slice(0, 5)} </span>` : ""}<span class="hm-txt">${escapeHtml(r.text)}</span>
+        <div class="mc-muted">מדווח: ${escapeHtml(r.reporter)}${r.phone ? " · " + hmTel(r.phone) : ""}${r.type !== e.type ? " · " + escapeHtml(r.type) : ""} · רשם: ${escapeHtml(r.by)}${r.fixed ? ` · תוקן ${fmtTime(r.fixed.at)} (${escapeHtml(r.fixed.by)})` : ""}</div></div>
+        ${can ? `<button type="button" class="btn-mini" onclick="hmFormOpen('edit', '${escapeHtml(r.eid)}')">עריכה</button>` : ""}</div>`).join("")}</div>`).join("")}`).join("");
+  }
+
+  // --- חפיפה ---
+  function hmHandNew() {
+    const s = hmData.shift, last = hmData.handovers[0], from = s ? s.since - 60000 : Date.now() - 8 * 3600000;
+    const evs = [].concat(...hmData.events.map(e => e.entries.filter(r => r.at >= from).map(r => ({ at: r.at, t: `${hmHM(r.at)} אירוע ${e.id} (${r.type}): ${r.text.split("\n")[0].slice(0, 120)}` })))).sort((a, b) => a.at - b.at);
+    hmHand = { time: hmHM(Date.now()), down: s ? s.name : hmData.me, up: "", events: evs.map(e => e.t).join("\n"), transfer: "", phones: last ? last.phones : "", notes: "" };
+    hmRender();
+  }
+  function hmHandKeep() { if (hmHand) Object.keys(hmHand).forEach(k => { const el = document.getElementById("hmh_" + k); if (el) hmHand[k] = el.value; }); }
+  function hmHandSave(btn) {
+    hmHandKeep();
+    if (!hmHand.time || !hmHand.down.trim() || !hmHand.up.trim()) { toast("יש למלא שעה, סמב\"ץ יורד וסמב\"ץ עולה", "err"); return; }
+    hmDo(Object.assign({ action: "hamal_handover" }, hmHand), btn, () => { hmHand = null; });
+  }
+  function hmHandHtml() {
+    const can = hmData.can, f = hmHand, area = (k, l, r) => `<label for="hmh_${k}">${l}</label><textarea id="hmh_${k}" rows="${r}" oninput="hmHandKeep()">${escapeHtml(f[k])}</textarea>`;
+    let h = "";
+    if (can && f) h += `<div class="item-box"><b>חפיפה למשמרת הבאה</b>
+      <label for="hmh_time">שעת החלפה</label><input type="time" id="hmh_time" value="${escapeHtml(f.time)}" oninput="hmHandKeep()">
+      <div class="hm-two"><div><label for="hmh_down">סמב"ץ יורד</label><input type="text" id="hmh_down" list="hmNames" value="${escapeHtml(f.down)}" oninput="hmHandKeep()"></div><div><label for="hmh_up">סמב"ץ עולה</label><input type="text" id="hmh_up" list="hmNames" value="${escapeHtml(f.up)}" oninput="hmHandKeep()"></div></div>
+      <datalist id="hmNames">${hmData.names.map(n => `<option value="${escapeHtml(n)}"></option>`).join("")}</datalist>
+      ${area("events", "אירועים חשובים שהיו במשמרת", 4)}${area("transfer", "דברים להעברה למשמרת הבאה", 4)}${area("phones", "מספרי טלפון חשובים", 3)}${area("notes", "הערות", 2)}
+      <div class="btn-row"><button type="button" class="btn-action btn-success" onclick="hmHandSave(this)">שמירת חפיפה</button><button type="button" class="btn-action btn-secondary" onclick="hmHand=null;hmRender()">ביטול</button></div></div>`;
+    else if (can) h += '<button type="button" class="btn-action btn-success" onclick="hmHandNew()">חפיפה למשמרת הבאה</button>';
+    const line = (l, v, tel) => v ? `<div class="hm-hl"><span class="mc-muted">${l}</span><div class="hm-txt">${tel ? hmTels(v) : escapeHtml(v)}</div></div>` : "";
+    const card = x => `<div class="hm-hc">${line("אירועים חשובים", x.events)}${line("להעברה למשמרת הבאה", x.transfer)}${line("טלפונים חשובים", x.phones, true)}${line("הערות", x.notes)}${line("שעון לחימה", x.clock)}</div>`;
+    const head = x => `${fmtTime(x.at)} · ${escapeHtml(x.down)} ← ${escapeHtml(x.up)}`, l = hmData.handovers;
+    if (!l.length) return h + '<div class="item-box" style="text-align:center;color:var(--ink-muted);margin-top:12px;">עוד לא נרשמה חפיפה.</div>';
+    h += `<div class="home-sec">החפיפה האחרונה</div><div class="item-box"><b>${head(l[0])}</b>${card(l[0])}</div>`;
+    if (l.length > 1) h += `<div class="home-sec">חפיפות קודמות</div>${l.slice(1).map(x => `<details class="item-box"><summary>${head(x)}</summary>${card(x)}</details>`).join("")}`;
+    return h;
   }
 
   // ==========================================
