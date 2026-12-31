@@ -509,7 +509,12 @@
     .gear-add { border: 1px solid var(--line-strong); border-radius: var(--radius-md); padding: 10px 12px; margin: 12px 0; }
     .gear-add > summary { font-weight: 700; color: var(--olive); cursor: pointer; }
     #mcSearch { width: 100%; box-sizing: border-box; min-height: 42px; margin: 8px 0 0; border: 1px solid var(--line-strong); border-radius: var(--radius-md); padding: 0 12px; font: inherit; background: var(--surface); color: var(--ink); }
-</style>
+    .att-days { display:grid; grid-template-columns:repeat(7,1fr); gap:4px; margin-top:4px; }
+    .att-days button { padding:6px 0; border:1px solid var(--ink-muted); border-radius:8px; background:transparent; color:var(--ink); font-weight:bold; font-family:inherit; font-size:0.95rem; line-height:1.2; }
+    .att-days button small { display:block; font-weight:normal; font-size:0.68rem; }
+    .att-days button.on { background:var(--olive); color:#fff; border-color:var(--olive); }
+    .att-days button.cur { outline:2px solid var(--warn); outline-offset:1px; }
+  </style>
 </head>
 <body>
   <div id="netBar"></div>
@@ -1150,6 +1155,7 @@
         <div class="shv-pool-panel">
           <h3 style="margin:0 0 6px;font-size:1.05rem;color:var(--olive);">מצבה וחלוקה</h3>
           <div id="shvSummaryTableContainer"></div>
+          <div id="shvAttachedDays" style="margin-top:12px;"></div>
         </div>
         <div class="card">
           <h2>חלוקת משימות למחלקות</h2>
@@ -3241,9 +3247,30 @@
     const fw = shvFarmFw(), all = shvSkeletonShifts.filter(isFarmJunction).length, away = shvSkeletonShifts.filter((sh, i) => isFarmJunction(sh) && shvSkelPlatoons[i] !== fw).length;
     farm.reqSoldiers = Math.max(0, farm.baseSoldiers - (all ? Math.round(SHV_JUNCTION_PEOPLE * away / all) : 0));
   }
-  // החייל המסופח: 8 שעות ביום, 5 ימים בשבוע. לא נכנס לחישוב השעות לחייל של המחלקות
-  const SHV_ATTACHED = "מסופחים", SHV_ATT_HOURS = 8, SHV_ATT_DAYS = 5;
-  const shvAttachedOff = () => ((shvLastSplit && shvLastSplit.attachedDays) || 0) >= SHV_ATT_DAYS;
+  // החייל המסופח: 8 שעות ביום, בימים שסומנו לשבוע הזה. לא נכנס לחישוב השעות לחייל של המחלקות
+  const SHV_ATTACHED = "מסופחים", SHV_ATT_HOURS = 8;
+  let shvAttached = null, shvSplitTouched = false; // shvAttached: { week, days: [0-6] או null אם השבוע לא עודכן }
+  const shvDayIdx = eur => { const m = String(eur).split("/").map(Number); return new Date(m[2], m[1] - 1, m[0]).getDay(); };
+  const shvAttachedOff = () => !(shvAttached && shvAttached.days && shvAttached.days.includes(shvDayIdx(document.getElementById("shvTargetDate").value)));
+  function renderAttachedDays() {
+    const box = document.getElementById("shvAttachedDays");
+    if (!shvAttached) { box.innerHTML = ""; return; }
+    const set = shvAttached.days || [], m = shvAttached.week.split("/").map(Number), today = shvDayIdx(document.getElementById("shvTargetDate").value);
+    box.innerHTML = `<label>באילו ימים המסופח פה השבוע:</label><div class="att-days">${["א", "ב", "ג", "ד", "ה", "ו", "ש"].map((d, i) => { const x = new Date(m[2], m[1] - 1, m[0] + i); return `<button type="button" class="${set.includes(i) ? "on" : ""}${i === today ? " cur" : ""}" onclick="toggleAttachedDay(${i})">${d}<small>${x.getDate()}/${x.getMonth() + 1}</small></button>`; }).join("")}</div>${shvAttached.days ? "" : '<div class="mc-muted" style="color:var(--warn);">השבוע עוד לא עודכן, ולכן הוא לא מקבל משמרות בהצעה.</div>'}`;
+  }
+  async function toggleAttachedDay(i) {
+    const date = document.getElementById("shvTargetDate").value.trim(), old = shvAttached;
+    const days = (old.days || []).includes(i) ? old.days.filter(x => x !== i) : (old.days || []).concat(i).sort();
+    const show = a => {
+      const was = shvAttachedOff(); shvAttached = a;
+      // החלוקה עוד לא נשמרה ולא שונתה ביד: ההצעה מתעדכנת לבד
+      if (was !== shvAttachedOff() && shvSuggested && !shvSplitTouched) applySuggestion(shvFarmFw()); else updateStage1Demand();
+    };
+    show({ week: old.week, days });
+    const res = await apiCall({ action: "shavzak_attached_days", targetDate: date, days });
+    if (!isOk(res)) { toast(res.message || "לא נשמר", "err"); show(old); }
+  }
+  let shvSuggested = false;
   // שתי משמרות יום של חייל אחד, ביחד 8 שעות, ועדיף עם הפסקה של 4 שעות ביניהן
   function shvAttachedPick(farmFw) {
     const c = shvSkeletonShifts.map((sh, i) => ({ i, r: shiftRange(sh.hoursLabel), sh })).filter(x => x.r && x.r.e <= 1320 && shvPeople(x.sh) === 1 && !x.sh.reqCmdrs && !inFarm(x.sh, farmFw));
@@ -3354,6 +3381,7 @@
     document.getElementById("farmAskModal").classList.remove("hidden");
   }
   function applySuggestion(farmFw) {
+    shvSuggested = true; shvSplitTouched = false;
     shvSkelPlatoons = suggestSplit(farmFw);
     document.getElementById("skeletonTasksList").dataset.note = `חלוקה מוצעת לפי 2/3 מהחיילים בימ"מ${farmFw ? `. ${escapeHtml(farmFw)} בחווה 5` : ""}. אפשר לשנות כל משמרת.`;
     renderSkeletonTable();
@@ -3371,7 +3399,8 @@
       return `<tr><td style="font-weight:bold;color:var(--ink);white-space:nowrap;">${escapeHtml(p)}${p === farm ? '<div class="mc-muted">בחווה 5</div>' : ""}</td><td>${s.mobilized || 0}</td><td>${shvExpected(s)}</td><td>${w[p]}</td><td>${num(l.hours)}</td><td style="font-weight:bold;color:${over ? "var(--signal)" : "var(--olive)"};">${w[p] ? num(l.hours / w[p]) : "-"}</td></tr>${over ? `<tr><td colspan="6" style="color:var(--signal);font-size:0.78rem;">${escapeHtml(p)}: צריך ${l.peak} חיילים באותה שעה, דווחו ${s.totalCount} נוכחים</td></tr>` : ""}`;
     }).join("");
     document.getElementById("shvSummaryTableContainer").innerHTML = `<table class="summary-table"><thead><tr><th>מסגרת</th><th>ימ"מ</th><th>נוכחים (2/3)</th><th>לחלוקה</th><th>שעות</th><th>שעות לחייל</th></tr></thead><tbody>${rows}</tbody></table>
-      <div class="mc-muted" style="margin-top:6px;">כמות הימ"מים קבועה לכל מחלקה. ${farm ? escapeHtml(farm) + " בחווה 5: " + (SHV_FARM_WHOLE.includes(farm) ? "כל המחלקה שם" : SHV_FARM_HELP.includes(farm) ? "את הצומת משלימות המחלקות האחרות" : `יורדים ${SHV_FARM_PEOPLE}`) + ". " : ""}השעות בלי חווה 5. יזומה וכוננות באותה מחלקה: האנשים המשותפים נספרים פעם אחת. החייל המסופח: ${SHV_ATT_HOURS} שעות ביום, ${SHV_ATT_DAYS} ימים בשבוע${shvAttachedOff() ? " (היום חופשי)" : ""}.</div>`;
+      <div class="mc-muted" style="margin-top:6px;">כמות הימ"מים קבועה לכל מחלקה. ${farm ? escapeHtml(farm) + " בחווה 5: " + (SHV_FARM_WHOLE.includes(farm) ? "כל המחלקה שם" : SHV_FARM_HELP.includes(farm) ? "את הצומת משלימות המחלקות האחרות" : `יורדים ${SHV_FARM_PEOPLE}`) + ". " : ""}השעות בלי חווה 5. יזומה וכוננות באותה מחלקה: האנשים המשותפים נספרים פעם אחת. החייל המסופח: ${SHV_ATT_HOURS} שעות בכל יום שהוא פה${shvAttachedOff() ? " (ביום הזה לא)" : ""}.</div>`;
+    renderAttachedDays();
   }
 
   async function renderStage1TasksList(existingRows) {
@@ -3381,6 +3410,7 @@
     if (!isOk(res)) { listDiv.innerHTML = `<div class="status-box status-err" style="display:block;">${escapeHtml(res.message)}</div>`; return; }
     shvSkeletonShifts = res.shifts || [];
     shvLastSplit = res.lastSplit || null;
+    shvAttached = res.attached || null; shvSuggested = false;
     shvFarmTask = res.farmTask || "חווה 5";
     // משימות עם שעות גמישות (כמו כיתת כוננות): אם כבר יש חלוקה שמורה, או חלוקה מהשבוע שעבר - לוקחים ממנה את המשמרות והשעות
     const flexTasks = Array.from(new Set(shvSkeletonShifts.filter(x => x.flexible).map(x => x.taskName)));
@@ -3447,6 +3477,7 @@
 
   function setSkel(idx, p) {
     const old = shvSkelPlatoons[idx];
+    shvSplitTouched = true;
     shvSkelPlatoons[idx] = p;
     // החלפת המחלקה שבחווה 5 מעבירה איתה גם את המשמרות שבתוך החווה
     if (isFarmShift(shvSkeletonShifts[idx])) shvSkeletonShifts.forEach((sh, i) => { if (farmSub(sh.taskName) && shvSkelPlatoons[i] === old) shvSkelPlatoons[i] = p; });
@@ -3455,6 +3486,7 @@
 
   // שעות גמישות: שינוי שעות, הוספה ומחיקה של משמרות
   function setSkelHours(idx, which, val) {
+    shvSplitTouched = true;
     if (!/^\d{1,2}:\d{2}$/.test(val)) return;
     const sh = shvSkeletonShifts[idx];
     const m = String(sh.hoursLabel).match(/(\d{1,2}:\d{2})\s*-\s*(\d{1,2}:\d{2})/) || ["", "06:00", "06:00"];
@@ -3465,6 +3497,7 @@
   }
 
   function addSkelShift(task) {
+    shvSplitTouched = true;
     const idxs = shvSkeletonShifts.map((x, i) => x.taskName === task ? i : -1).filter(i => i >= 0);
     const last = shvSkeletonShifts[idxs[idxs.length - 1]];
     const m = String(last.hoursLabel).match(/(\d{1,2}:\d{2})\s*-\s*(\d{1,2}:\d{2})/) || ["", "06:00", "06:00"];
@@ -3484,11 +3517,13 @@
   }
 
   function delSkelShift(idx) {
+    shvSplitTouched = true;
     shvSkeletonShifts.splice(idx, 1);
     shvSkelPlatoons.splice(idx, 1);
     renderSkeletonTable();
   }
   function setSkelTask(task, p) {
+    shvSplitTouched = true;
     shvSkeletonShifts.forEach((sh, idx) => { if (sh.taskName === task) shvSkelPlatoons[idx] = p; });
     renderSkeletonTable();
   }
