@@ -3224,12 +3224,13 @@
   const isFarmShift = sh => cleanHebrewText(sh.taskName) === shvFarmTask;
   function shvFarmFw() { const i = shvSkeletonShifts.findIndex(isFarmShift); return i === -1 ? "" : shvSkelPlatoons[i]; }
 
-  // כמה חיילים בכל מסגרת נכנסים לחלוקה: מגויסים (נוכחים + חופשה), ובמחלקה שבחווה 5 פחות 12
+  // כמה חיילים בכל מסגרת נכנסים לחלוקה: 2/3 ממי שבימ"מ נחשבים נוכחים, ובמחלקה שבחווה 5 פחות 12
+  const shvExpected = s => Math.round((s.mobilized || 0) * 2 / 3);
   function shvWeights(farmFw) {
     const w = {};
     SHAVZAK_PLATOONS.forEach(p => {
       const s = shvStage1Summary.find(x => x.framework === p) || {};
-      w[p] = Math.max(0, (s.mobilized || 0) - (p === farmFw ? SHV_FARM_PEOPLE : 0));
+      w[p] = Math.max(0, shvExpected(s) - (p === farmFw ? SHV_FARM_PEOPLE : 0));
     });
     return w;
   }
@@ -3312,7 +3313,7 @@
   }
   function applySuggestion(farmFw) {
     shvSkelPlatoons = suggestSplit(farmFw);
-    document.getElementById("skeletonTasksList").dataset.note = `חלוקה מוצעת לפי מספר המגויסים${farmFw ? `. ${escapeHtml(farmFw)} בחווה 5` : ""}. אפשר לשנות כל משמרת.`;
+    document.getElementById("skeletonTasksList").dataset.note = `חלוקה מוצעת לפי 2/3 מהחיילים בימ"מ${farmFw ? `. ${escapeHtml(farmFw)} בחווה 5` : ""}. אפשר לשנות כל משמרת.`;
     renderSkeletonTable();
   }
   function resuggestSplit() {
@@ -3325,11 +3326,11 @@
     const rows = SHAVZAK_PLATOONS.map(p => {
       const s = shvStage1Summary.find(x => x.framework === p) || {}, l = loads[p];
       const over = s.reported && l.peak > s.totalCount;
-      return `<tr><td style="font-weight:bold;color:var(--ink);white-space:nowrap;">${escapeHtml(p)}${p === farm ? '<div class="mc-muted">בחווה 5</div>' : ""}</td><td>${s.mobilized || 0}</td><td>${s.reported ? s.totalCount : "-"}</td><td>${w[p]}</td><td>${num(l.hours)}</td><td style="font-weight:bold;color:${over ? "var(--signal)" : "var(--olive)"};">${w[p] ? num(l.hours / w[p]) : "-"}</td></tr>${over ? `<tr><td colspan="6" style="color:var(--signal);font-size:0.78rem;">${escapeHtml(p)}: צריך ${l.peak} חיילים באותה שעה, נוכחים ${s.totalCount}</td></tr>` : ""}`;
+      return `<tr><td style="font-weight:bold;color:var(--ink);white-space:nowrap;">${escapeHtml(p)}${p === farm ? '<div class="mc-muted">בחווה 5</div>' : ""}</td><td>${s.mobilized || 0}</td><td>${shvExpected(s)}</td><td>${w[p]}</td><td>${num(l.hours)}</td><td style="font-weight:bold;color:${over ? "var(--signal)" : "var(--olive)"};">${w[p] ? num(l.hours / w[p]) : "-"}</td></tr>${over ? `<tr><td colspan="6" style="color:var(--signal);font-size:0.78rem;">${escapeHtml(p)}: צריך ${l.peak} חיילים באותה שעה, דווחו ${s.totalCount} נוכחים</td></tr>` : ""}`;
     }).join("");
     const dates = [...new Set(shvStage1Summary.map(x => x.mobilizedDate).filter(Boolean))];
-    document.getElementById("shvSummaryTableContainer").innerHTML = `<table class="summary-table"><thead><tr><th>מסגרת</th><th>מגויסים</th><th>נוכחים</th><th>לחלוקה</th><th>שעות</th><th>שעות לחייל</th></tr></thead><tbody>${rows}</tbody></table>
-      <div class="mc-muted" style="margin-top:6px;">מגויסים = נוכחים + חופשה${dates.length ? `, לפי דיווח ${escapeHtml(dates.map(shvShort).join(", "))}` : ""}. מהמחלקה שבחווה 5 יורדים ${SHV_FARM_PEOPLE}. השעות בלי חווה 5.</div>`;
+    document.getElementById("shvSummaryTableContainer").innerHTML = `<table class="summary-table"><thead><tr><th>מסגרת</th><th>ימ"מ</th><th>נוכחים (2/3)</th><th>לחלוקה</th><th>שעות</th><th>שעות לחייל</th></tr></thead><tbody>${rows}</tbody></table>
+      <div class="mc-muted" style="margin-top:6px;">ימ"מ = נוכחים + חופשה${dates.length ? `, לפי דיווח ${escapeHtml(dates.map(shvShort).join(", "))}` : ""}. מהמחלקה שבחווה 5 יורדים ${SHV_FARM_PEOPLE}. השעות בלי חווה 5.</div>`;
   }
 
   async function renderStage1TasksList(existingRows) {
