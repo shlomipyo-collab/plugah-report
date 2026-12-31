@@ -6221,21 +6221,24 @@
 
   function skRemovePerson(key, i) { skState[key].splice(i, 1); renderSkPeople(); }
 
+  // פריט שמתחיל ב"ביצוע" הוא מטלה ולא ציוד: בוצע / לא בוצע
+  const skIsTask = item => /^ביצוע\s/.test(item || "");
+  const skTaskName = item => item.replace(/^ביצוע\s+/, "");
   function renderSkEquipment() {
     const eq = skState.equipment;
     document.getElementById("skEqEmpty").classList.toggle("hidden", eq.length > 0);
     document.getElementById("skAllOk").classList.toggle("hidden", eq.length === 0);
     const done = eq.filter(e => e.status).length, miss = eq.filter(e => e.status === "missing").length;
-    document.getElementById("skEqCount").textContent = eq.length ? `(${done}/${eq.length} נבדקו${miss ? ` · ${miss} חסר` : ""})` : "";
-    document.getElementById("skEquipment").innerHTML = eq.map((e, i) => `<div class="sk-eq ${e.status === "ok" ? "ok" : e.status === "missing" ? "missing" : ""}" id="skEq${i}">
+    document.getElementById("skEqCount").textContent = eq.length ? `(${done}/${eq.length} נבדקו${miss ? ` · ${miss} ${eq.some(e => e.status === "missing" && !skIsTask(e.item)) ? "חסר" : "לא בוצע"}` : ""})` : "";
+    document.getElementById("skEquipment").innerHTML = eq.map((e, i) => `${skIsTask(e.item) && !(i && skIsTask(eq[i - 1].item)) ? '<div class="sk-hint" style="margin-top:12px;font-weight:bold;">ביצועים</div>' : ""}<div class="sk-eq ${e.status === "ok" ? "ok" : e.status === "missing" ? "missing" : ""}" id="skEq${i}">
       <div class="sk-eq-row">
-        <span class="sk-eq-name">${escapeHtml(e.item)}${e.qty ? `<br><span style="font-weight:normal;font-size:0.78rem;color:var(--ink-muted);">נדרש: ${e.qty}</span>` : ""}</span>
+        <span class="sk-eq-name">${escapeHtml(skIsTask(e.item) ? skTaskName(e.item) : e.item)}${e.qty ? `<br><span style="font-weight:normal;font-size:0.78rem;color:var(--ink-muted);">נדרש: ${e.qty}</span>` : ""}</span>
         ${e.qty
           ? `<span class="sk-qty">יש בפועל: <input type="number" inputmode="numeric" min="0" max="999" value="${escapeHtml(e.count)}" placeholder="?" onchange="skSetCount(${i}, this.value)"></span>`
-          : `<button type="button" class="sk-eq-btn ok ${e.status === "ok" ? "on" : ""}" onclick="skSetEq(${i},'ok')">קיים</button>
-        <button type="button" class="sk-eq-btn miss ${e.status === "missing" ? "on" : ""}" onclick="skSetEq(${i},'missing')">חסר</button>`}
+          : `<button type="button" class="sk-eq-btn ok ${e.status === "ok" ? "on" : ""}" onclick="skSetEq(${i},'ok')">${skIsTask(e.item) ? "בוצע" : "קיים"}</button>
+        <button type="button" class="sk-eq-btn miss ${e.status === "missing" ? "on" : ""}" onclick="skSetEq(${i},'missing')">${skIsTask(e.item) ? "לא בוצע" : "חסר"}</button>`}
       </div>
-      ${e.status === "missing" ? `<input type="text" maxlength="200" placeholder="הערה (לא חובה): מה חסר / תקול..." value="${escapeHtml(e.note)}" oninput="skState.equipment[${i}].note=this.value">` : ""}
+      ${e.status === "missing" ? `<input type="text" maxlength="200" placeholder="הערה (לא חובה): ${skIsTask(e.item) ? "למה לא בוצע" : "מה חסר / תקול"}..." value="${escapeHtml(e.note)}" oninput="skState.equipment[${i}].note=this.value">` : ""}
     </div>`).join("");
   }
 
@@ -6256,12 +6259,13 @@
     renderSkEquipment();
   }
 
-  // פריטים עם כמות לא מסומנים אוטומטית - חייבים לספור
+  // פריטים עם כמות וביצועים לא מסומנים אוטומטית
   function skMarkAllOk() {
-    skState.equipment.forEach(e => { if (!e.status && !e.qty) e.status = "ok"; });
+    skState.equipment.forEach(e => { if (!e.status && !e.qty && !skIsTask(e.item)) e.status = "ok"; });
     renderSkEquipment();
     const left = skState.equipment.filter(e => e.qty && e.count === "").length;
-    if (left) toast(`נשארו ${left} פריטים לספירת כמות`);
+    const tasks = skState.equipment.filter(e => !e.status && skIsTask(e.item)).length;
+    if (left || tasks) toast("נשארו " + [left ? `${left} פריטים לספירת כמות` : "", tasks ? `${tasks} ביצועים לסימון` : ""].filter(Boolean).join(" ו-"));
   }
 
   function skFmtTs(ts) {
@@ -6282,13 +6286,15 @@
     lines.push(`🎯 *מטרות המשימה:*`);
     lines.push(e.goals);
     lines.push("");
-    if (e.checks.length) {
-      const miss = e.checks.filter(c => !c.ok);
-      lines.push(miss.length ? `🧰 *ציוד:* ${e.checks.length - miss.length}/${e.checks.length} קיים ⚠️` : `🧰 *ציוד:* כל ${e.checks.length} הפריטים קיימים ✅`);
+    const gear = e.checks.filter(c => !skIsTask(c.item)), tasks = e.checks.filter(c => skIsTask(c.item));
+    if (gear.length) {
+      const miss = gear.filter(c => !c.ok);
+      lines.push(miss.length ? `🧰 *ציוד:* ${gear.length - miss.length}/${gear.length} קיים ⚠️` : `🧰 *ציוד:* כל ${gear.length} הפריטים קיימים ✅`);
       miss.forEach(c => lines.push(`❌ ${c.item}${c.qty ? ` ${c.count}/${c.qty}` : ""}${c.note ? ` - ${c.note}` : ""}`));
-      const qtyOk = e.checks.filter(c => c.ok && c.qty);
+      const qtyOk = gear.filter(c => c.ok && c.qty);
       if (qtyOk.length) lines.push(`🔢 ${qtyOk.map(c => `${c.item} ${c.count}/${c.qty}`).join(" · ")}`);
     } else lines.push("🧰 *ציוד:* לא הוגדר ציוד למשימה");
+    if (tasks.length) { lines.push(""); lines.push("*ביצועים:*"); tasks.forEach(c => lines.push(`${c.ok ? "✅" : "❌"} ${skTaskName(c.item)}${c.note ? ` - ${c.note}` : ""}`)); }
     lines.push("");
     lines.push(`✍️ מילא: ${e.by}${e.ts ? ` | ${skFmtTs(e.ts)}` : ""}`);
     return lines.join("\n");
