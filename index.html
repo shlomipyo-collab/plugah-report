@@ -1135,6 +1135,7 @@
         <button type="button" class="btn-mini" onclick="navTab('shavzak_view')">לצפייה בשבצ"ק</button>
         <button type="button" id="btnToggleSkeletonMode" class="hidden" onclick="toggleSkeletonEditMode()"></button>
       </div>
+      <div id="shvBuildDates" class="att-days hidden" style="grid-template-columns:1fr 1fr;margin:0 0 10px;"></div>
       <div id="shvSteps" class="shv-steps"></div>
       <div class="date-input-group hidden">
         <input type="text" id="shvTargetDate" placeholder="dd/mm/yyyy">
@@ -3093,6 +3094,10 @@
       return `<button type="button" class="shv-step ${cls}" ${ok ? "" : "disabled"} onclick="pickShvTab(${st.n})"><b>${st.n}</b><span>${st.t}</span></button>`;
     }).join("");
   }
+  function pickShvDate(d) {
+    if (d === document.getElementById("shvTargetDate").value) return;
+    confirmLeaveShavzak(() => { document.getElementById("shvTargetDate").value = d; shvTabPinned = null; shvLastStage = null; loadShavzakWorkspace(); });
+  }
   function pickShvTab(t) {
     confirmLeaveShavzak(() => { shvTabPinned = t; loadShavzakWorkspace(); });
   }
@@ -3160,6 +3165,10 @@
     document.getElementById("shvTargetDate").value = res.targetDate;
     document.getElementById("shvDateLine").textContent = `${res.dayName || ""} ${shvShort(res.targetDate)}`.trim();
     shvStage = shvLastStage = res.stage;
+    // חד פעמי: בחירה בין שבצ"ק להיום לשבצ"ק למחר
+    const dates = res.buildDates || [], dbox = document.getElementById("shvBuildDates");
+    dbox.classList.toggle("hidden", dates.length < 2);
+    dbox.innerHTML = dates.map((d, i) => `<button type="button" class="${d === res.targetDate ? "on" : ""}" onclick="pickShvDate('${d}')">${i ? "למחר" : "להיום"}<small>${escapeHtml(shvShort(d))}</small></button>`).join("");
 
     let tab = shvTabPinned;
     if (tab && !(shvTabAllowed(tab) && shvTabReachable(tab, res.stage))) tab = shvTabPinned = null;
