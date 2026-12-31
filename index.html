@@ -2901,7 +2901,8 @@
         else {
           bk.cmdrs.forEach(n => lines.push({ text: n, kind: conflict.has(n) ? "conflict" : "cmdr" }));
           bk.soldiers.forEach(n => lines.push({ text: n, kind: conflict.has(n) ? "conflict" : "soldier" }));
-          if (!bk.cmdrs.length && !bk.soldiers.length) lines.push({ text: "לא שובץ", kind: "missing" });
+          if (b.final) { /* אושר ופורסם: בלי הערות חוסר */ }
+          else if (!bk.cmdrs.length && !bk.soldiers.length) lines.push({ text: "לא שובץ", kind: "missing" });
           else if (bk.r.missing > 0) lines.push({ text: `חסר ${bk.r.missing}`, kind: "missing" });
         }
         bk.lines = lines;
@@ -3040,7 +3041,7 @@
     const block = soldierShvBlocks[which];
     if (!block) return;
     document.getElementById("shvImageTitle").textContent = `שבצ"ק ${which === "tomorrow" ? "מחר" : "היום"} - ${block.dayName} ${block.date}`;
-    const canvas = buildShavzakCanvas(block);
+    const canvas = buildShavzakCanvas(Object.assign({ final: true }, block));
     shvGeneratedDataUrl = canvas.toDataURL("image/png");
     document.getElementById("shvGeneratedImg").src = shvGeneratedDataUrl;
     document.getElementById("shvImageModal").classList.remove("hidden");
@@ -3054,6 +3055,7 @@
     setBtnBusy(btn, false);
     if (!isOk(b)) { toast(b.message || "שגיאה", "err"); return; }
     b.title = `שבצ"ק פלוגתי - מסייעת 8109 | ${b.dayName} ${b.date}`;
+    b.final = !b.state;
     b.note = b.state ? `${b.state}. נכון ל-${fmtTime(b.now)}` : "";
     shvGeneratedDataUrl = buildShavzakCanvas(b).toDataURL("image/png");
     document.getElementById("shvImageTitle").textContent = `שבצ"ק ${b.dayName} ${b.date}${b.note ? ` · ${b.note}` : ""}`;
@@ -3771,7 +3773,7 @@
       const fws = Array.from(new Set(hidden.map(r => r.platoon)));
       html += `<div class="review-box" style="background:var(--surface);border:1px dashed var(--line-strong);color:var(--ink);">${escapeHtml(fws.join(", "))} עדיין לא הגישו - המשמרות שלהן מסומנות באפור.</div>`;
     }
-    const canvas = buildShavzakCanvas(reviewBlockForCanvas(issues));
+    const canvas = buildShavzakCanvas(shvState.isOfficialApproved ? Object.assign(reviewBlockForCanvas([]), { final: true }) : reviewBlockForCanvas(issues));
     html += `<div class="review-img-wrap"><img src="${canvas.toDataURL("image/png")}" alt="שבצק" style="width:${Math.round(canvas.width / 2)}px;"></div>
       <div style="font-size:0.75rem;color:var(--ink-muted);margin:-6px 0 10px;">תאים באדום = משמרות עם פערים. אפשר לגלול את התמונה הצידה בטלפון.</div>`;
     panel.innerHTML = html;
@@ -4272,6 +4274,7 @@
   async function shareBuilderImage() {
     const block = reviewBlockForCanvas([]);
     block.rows.forEach(r => { r.missing = 0; });
+    block.final = shvState.isOfficialApproved;
     const canvas = buildShavzakCanvas(block);
     shvGeneratedDataUrl = canvas.toDataURL("image/png");
     await shareShavzakImage();
