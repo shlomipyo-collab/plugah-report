@@ -3233,12 +3233,13 @@
   const isFarmJunction = sh => farmSub(sh.taskName) && sh.taskName.includes("צומת");
   // משימה שהמחלקה שבחווה 5 עושה במסגרת החווה
   const inFarm = (sh, farmFw) => isFarmShift(sh) || (farmSub(sh.taskName) && !(isFarmJunction(sh) && SHV_FARM_HELP.includes(farmFw)));
-  // כשהצומת אצל מחלקות אחרות, צריך בחווה 5 פחות חיילים
+  // מתוך ה-12 בחווה 5, 6 הם לצומת. כשהצומת אצל מחלקות אחרות, צריך בחווה פחות חיילים
+  const SHV_JUNCTION_PEOPLE = 6;
   function shvFarmNeed() {
     const farm = shvSkeletonShifts.find(isFarmShift); if (!farm) return;
     if (farm.baseSoldiers === undefined) farm.baseSoldiers = farm.reqSoldiers;
-    const fw = shvFarmFw(), away = shvSkeletonShifts.reduce((n, sh, i) => n + (isFarmJunction(sh) && shvSkelPlatoons[i] !== fw ? shvPeople(sh) : 0), 0);
-    farm.reqSoldiers = Math.max(0, farm.baseSoldiers - away);
+    const fw = shvFarmFw(), all = shvSkeletonShifts.filter(isFarmJunction).length, away = shvSkeletonShifts.filter((sh, i) => isFarmJunction(sh) && shvSkelPlatoons[i] !== fw).length;
+    farm.reqSoldiers = Math.max(0, farm.baseSoldiers - (all ? Math.round(SHV_JUNCTION_PEOPLE * away / all) : 0));
   }
   const shvPeople = sh => sh.reqCmdrs + sh.reqSoldiers;
   const isFarmShift = sh => cleanHebrewText(sh.taskName) === shvFarmTask;
