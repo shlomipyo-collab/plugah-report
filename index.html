@@ -517,6 +517,7 @@
     .hm-t { font-weight:700; font-variant-numeric:tabular-nums; } .hm-x { flex:1; min-width:0; overflow-wrap:anywhere; } .hm-task .btn-mini, .hm-rep .btn-mini { flex:none; }
     .hm-done summary { cursor:pointer; padding:10px 2px; font-weight:600; } .hm-day { font-weight:700; margin:14px 2px 8px; }
     .hm-evh { display:flex; justify-content:space-between; align-items:center; } .hm-rep { border-top:1px solid var(--line); padding-top:8px; margin-top:8px; } .hm-txt { white-space:pre-wrap; overflow-wrap:anywhere; }
+    .hm-wa { margin-top:12px; min-height:42px; }
     .hm-two { display:flex; gap:10px; } .hm-two > div { flex:1; min-width:0; }
     .hm-type { display:flex; gap:8px; } .hm-type button, .hm-pick button { font:inherit; color:var(--ink); background:var(--surface); border:1px solid var(--line-strong); border-radius:var(--radius-md); padding:10px 12px; }
     .hm-type button { flex:1; min-height:44px; } .hm-type .on, .hm-pick .on { border-color:var(--olive); box-shadow:inset 0 0 0 1px var(--olive); background:var(--olive-soft); font-weight:600; } .hm-type .real.on { border-color:var(--signal); box-shadow:inset 0 0 0 1px var(--signal); background:var(--signal-soft); }
@@ -2275,7 +2276,7 @@
     const p = (currentUser && currentUser.permissions) || {};
     const map = { home: !isPlainSoldier(), shavzak_view: true, radio: true, signatures: true, shavzakon: p.shavzakon || p.adminPanel,
       attendance: p.attendanceReport || p.adminPanel, reserve: p.reservePlan || p.adminPanel,
-      shavzak_build: canBuildShavzak(), gear: canGear(), hamal: canHamal(), lionet: canLionet(), lionet_report: p.commsReports || p.adminPanel, radio_report: p.commsReports || p.adminPanel };
+      shavzak_build: canBuildShavzak(), gear: canGear(), hamal: canHamal(), hamal_log: canHamal(), lionet: canLionet(), lionet_report: p.commsReports || p.adminPanel, radio_report: p.commsReports || p.adminPanel };
     return Boolean(map[key]);
   }
   const OLD_SHV_KEYS = ["shavzak_platoon", "shavzak_officers", "shavzak_final"];
@@ -2437,7 +2438,7 @@
     if (p.adminPanel) tabs.push({ key: "admin", label: "ניהול", icon: HUB_ICONS.admin || HUB_ICONS.radio });
     else tabs.push({ key: "radio", label: "קשרים", icon: HUB_ICONS.radio });
     if (!plain) {
-      if (p.reservePlan || p.adminPanel) tabs.push({ key: "reserve", label: "הערכות", icon: HUB_ICONS.reserve });
+      if (p.shavzakFinalApproval || p.adminPanel) tabs.push({ key: "hamal_log", label: "יומן מבצעים", icon: HUB_ICONS.hamal_log });
       else if (p.attendanceReport) tabs.push({ key: "attendance", label: "נוכחות", icon: HUB_ICONS.attendance });
       else if (p.hamal) tabs.push({ key: "hamal", label: "חמ\"ל", icon: HUB_ICONS.hamal });
       else tabs.push({ key: "signatures", label: "חתימות", icon: HUB_ICONS.signatures });
@@ -2452,7 +2453,8 @@
     if (!inner || !currentUser) return;
     const tabs = tabsForUser();
     let active = "hub";
-    if (tabs.find(t => t.key === currentScreen)) active = currentScreen;
+    if (currentScreen === "hamal" && hmLog && tabs.find(t => t.key === "hamal_log")) active = "hamal_log";
+    else if (tabs.find(t => t.key === currentScreen)) active = currentScreen;
     else if (currentScreen.indexOf("shavzak_") === 0) {
       const st = tabs.find(t => t.key.indexOf("shavzak_") === 0 && t.key !== homeKey());
       if (st) active = st.key;
@@ -2597,6 +2599,7 @@
   const HUB_ICONS = (() => {
     const svg = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
     return {
+      hamal_log: svg('<path d="M5 4h12a2 2 0 0 1 2 2v14H7a2 2 0 0 1-2-2z"></path><path d="M9 9h6M9 13h6M5 18a2 2 0 0 1 2-2h12"></path>'),
       reserve: svg('<rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M3 10h18M8 3v4M16 3v4M7 14h4M13 17h4"></path>'),
       mandatory: svg('<path d="M4 6h3M4 12h3M4 18h3"></path><path d="M10 6h10M10 12h10M10 18h10"></path><path d="M3 6l1 1 2-2M3 12l1 1 2-2" stroke-width="1.6"></path>'),
       shavzak_view: svg('<rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M3 10h18M8 3v4M16 3v4"></path><path d="M8 14h2M14 14h2M8 17h2"></path>'),
@@ -2651,8 +2654,7 @@
     grid.innerHTML = "";
     const perms = currentUser.permissions || {};
     const tiles = [
-      { show: Boolean(perms.reservePlan || perms.adminPanel), wide: true, icon: "", title: "הערכות למילואים",
-        desc: (perms.attendanceAllCompany || perms.adminPanel) ? "כל הפלוגה" : myFws().join(" + "), key: "reserve" },
+      { show: Boolean(perms.shavzakFinalApproval || perms.adminPanel), wide: true, icon: "", title: "יומן מבצעים", desc: "אירועי החמ\"ל, שבוע אחרון", key: "hamal_log" },
       { show: true, icon: "", title: "שבצ\"ק", desc: "היום ומחר", key: "shavzak_view" },
       { show: true, icon: "", title: "חתימות", desc: "נשקייה ואפסנאות", key: "signatures" },
       { show: true, icon: "", title: "קשרים", desc: "חתימה והחזרה", key: "radio" },
@@ -2707,6 +2709,8 @@
 
   async function openScreen(screenKey) {
     if (OLD_SHV_KEYS.includes(screenKey)) screenKey = "shavzak_build";
+    hmLog = screenKey === "hamal_log"; // יומן מבצעים = מסך החמ"ל על לשונית האירועים
+    if (hmLog) screenKey = "hamal";
     hideAllScreens();
     { const ib = document.getElementById("installBar"); if (ib) ib.classList.add("hidden"); } // הצעת ההתקנה רק בדף הראשי
     currentScreen = screenKey;
@@ -2747,7 +2751,7 @@
       await loadAttendanceScreen();
     } else if (screenKey === "hamal") {
       document.getElementById("screenHamal").classList.remove("hidden");
-      hmForm = null; hmTab = "shift";
+      hmForm = null; hmTab = hmLog ? "events" : "shift";
       if (hmData) hmRender();
       await loadHamal();
     } else if (screenKey === "gear") {
@@ -4440,7 +4444,7 @@
   // ==========================================
   // חמ"ל: משמרת ושעון לחימה, יומן אירועים, חפיפה
   // ==========================================
-  let hmData = null, hmTab = "shift", hmForm = null, hmHand = null, hmBusy = false;
+  let hmLog = false, hmData = null, hmTab = "shift", hmForm = null, hmHand = null, hmBusy = false;
   function canHamal() { const p = (currentUser && currentUser.permissions) || {}; return Boolean(p.hamal || p.hamalView); }
   const hmHM = ms => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
   const hmDay = ms => { const d = new Date(ms); return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`; };
@@ -4538,17 +4542,25 @@
     if (bad) { toast(bad, "err"); return; }
     hmDo({ action: "hamal_event", mode: f.mode, eventId: f.eventId, entryId: f.entryId, time: f.time, date: f.date, type: f.type, reporter: f.reporter, phone: f.phone, text: f.text }, btn, () => { hmForm = null; });
   }
+  // כל האירוע מההתחלה ועד העדכון האחרון. מספרי טלפון לא נכללים
+  function hmWaText(e) {
+    const d0 = hmDay(e.at);
+    return `*${e.type === "אמת" ? "🚨 אירוע אמת" : "🔵 תרגול"} | אירוע ${e.id}*\nמסייעת 8109, ${homeDayName(d0)} ${d0}\n\n` +
+      e.entries.map((r, i) => `*${hmDay(r.at) !== d0 ? hmDay(r.at).slice(0, 5) + " " : ""}${hmHM(r.at)}${i ? " | עדכון" : ""}*\n${r.text}\n_מדווח: ${r.reporter}_`).join("\n\n");
+  }
+  function hmShare(id) { window.open("https://api.whatsapp.com/send?text=" + encodeURIComponent(hmWaText(hmData.events.find(e => e.id === id))), "_blank"); }
   function hmEventsHtml() {
     const can = hmData.can, week = hmData.events.filter(e => e.last >= hmData.weekAgo), days = [];
     week.slice().sort((a, b) => b.at - a.at).forEach(e => { const d = hmDay(e.at); let x = days.find(y => y.d === d); if (!x) days.push(x = { d, list: [] }); x.list.push(e); });
     let h = "";
     if (can) h += hmForm ? hmFormHtml() : `<div class="btn-row"><button type="button" class="btn-action btn-success" onclick="hmFormOpen('new')">אירוע חדש</button>${hmData.events.length ? '<button type="button" class="btn-action btn-secondary" onclick="hmFormOpen(\'update\')">עדכון אירוע</button>' : ""}</div>`;
-    h += `<div class="home-sec">יומן אירועים, שבוע אחרון</div>`;
+    h += `<div class="home-sec">יומן מבצעים, שבוע אחרון</div>`;
     if (!days.length) return h + '<div class="item-box" style="text-align:center;color:var(--ink-muted);">אין אירועים בשבוע האחרון.</div>';
     return h + days.map(x => `<div class="hm-day">${escapeHtml(homeDayName(x.d))} ${x.d.slice(0, 5)}</div>${x.list.map(e => `<div class="item-box hm-ev"><div class="hm-evh"><b>אירוע ${e.id}</b><span class="chip ${e.type === "אמת" ? "bad" : "info"}">${escapeHtml(e.type)}</span></div>
       ${e.entries.map(r => `<div class="hm-rep"><span class="hm-t">${hmHM(r.at)}</span><div class="hm-x">${hmDay(r.at) !== x.d ? `<span class="mc-muted">${hmDay(r.at).slice(0, 5)} </span>` : ""}<span class="hm-txt">${escapeHtml(r.text)}</span>
         <div class="mc-muted">מדווח: ${escapeHtml(r.reporter)}${r.phone ? " · " + hmTel(r.phone) : ""}${r.type !== e.type ? " · " + escapeHtml(r.type) : ""} · רשם: ${escapeHtml(r.by)}${r.fixed ? ` · תוקן ${fmtTime(r.fixed.at)} (${escapeHtml(r.fixed.by)})` : ""}</div></div>
-        ${can ? `<button type="button" class="btn-mini" onclick="hmFormOpen('edit', '${escapeHtml(r.eid)}')">עריכה</button>` : ""}</div>`).join("")}</div>`).join("")}`).join("");
+        ${can ? `<button type="button" class="btn-mini" onclick="hmFormOpen('edit', '${escapeHtml(r.eid)}')">עריכה</button>` : ""}</div>`).join("")}
+      <button type="button" class="btn-action btn-wa hm-wa" onclick="hmShare(${e.id})">שליחה לווטסאפ</button></div>`).join("")}`).join("");
   }
 
   // --- חפיפה ---
