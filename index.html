@@ -509,6 +509,13 @@
     .gear-add { border: 1px solid var(--line-strong); border-radius: var(--radius-md); padding: 10px 12px; margin: 12px 0; }
     .gear-add > summary { font-weight: 700; color: var(--olive); cursor: pointer; }
     #mcSearch { width: 100%; box-sizing: border-box; min-height: 42px; margin: 8px 0 0; border: 1px solid var(--line-strong); border-radius: var(--radius-md); padding: 0 12px; font: inherit; background: var(--surface); color: var(--ink); }
+    .ammo-chips { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0; }
+    .ammo-chips button { padding:8px 14px; border:1px solid var(--ink-muted); border-radius:18px; background:transparent; color:var(--ink); font-family:inherit; font-size:0.95rem; }
+    .ammo-chips button.on { background:var(--olive); color:#fff; border-color:var(--olive); }
+    .ammo-chips button.bad { border-color:var(--signal); box-shadow:inset 0 0 0 1px var(--signal); }
+    .ammo-li { border-top:1px solid var(--line); } .ammo-li > :first-child { flex:1; min-width:0; } .ammo-q { font-weight:900; font-size:1.05rem; }
+    .ammo-c { width:80px !important; margin:0 !important; text-align:center; flex:none; }
+    .ammo-form { padding:0 0 12px; } .ammo-form select { margin:0; flex:1; min-width:0; } .ammo-btns { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
     .att-days { display:grid; grid-template-columns:repeat(7,1fr); gap:4px; margin-top:4px; }
     .att-days button { padding:6px 0; border:1px solid var(--ink-muted); border-radius:8px; background:transparent; color:var(--ink); font-weight:bold; font-family:inherit; font-size:0.95rem; line-height:1.2; }
     .att-days button small { display:block; font-weight:normal; font-size:0.68rem; }
@@ -2617,7 +2624,7 @@
       { show: canMandatory(), icon: "", title: "תכני חובה", desc: mcAll() ? "כל הפלוגה" : myFws().join(" + "), key: "mandatory" },
       { show: Boolean(perms.attendanceReport), icon: "", title: "נוכחות", desc: perms.attendanceAllCompany ? "כל הפלוגה" : (perms.allowedAttendanceFrameworks || []).join(", "), key: "attendance" },
       { show: Boolean(perms.maflagReturns), icon: "", title: "זיכויים", desc: "ציוד ודוחות", key: "maflag" },
-      { show: canGear(), icon: "", title: perms.maflagReturns || perms.gearMedic ? "ציוד פלוגה" : perms.gearBunker ? "ציוד בונקר" : "ציוד מחלקתי", desc: perms.maflagReturns ? "מלאי והחתמות" : "חתימה והחתמת חיילים", key: "gear" },
+      { show: canGear(), icon: "", title: perms.maflagReturns || perms.gearMedic ? "ציוד פלוגה" : perms.gearBunker ? "תחמושת" : "ציוד מחלקתי", desc: perms.maflagReturns ? "מלאי והחתמות" : perms.gearBunker ? "משימות ובונקר" : "חתימה והחתמת חיילים", key: "gear" },
       { show: canLionet(), icon: "", title: "ליונט", desc: "דיווח יומי", key: "lionet" },
       { show: Boolean(perms.commsReports || perms.adminPanel), icon: "", title: "דוח קשרים", desc: "מיקום ותנועות", key: "radio_report" },
       { show: Boolean(perms.commsReports || perms.adminPanel), icon: "", title: "דוח ליונטים", desc: "דיווח יומי ומצבה", key: "lionet_report" },
@@ -4407,10 +4414,11 @@
     const tabs = [];
     if (res.canManage) tabs.push(["stock", "ציוד פלוגה"], ["sgt", "סמלים וקצינים"], ["req", "החתמה"]);
     else if (res.canMedic) tabs.push(["stock", "מלאי רפואי"], ["req", "החתמה"]);
-    else if (res.canBunker) tabs.push(["stock", "ציוד בונקר"], ["req", "החתמה"]);
+    if (res.canBunker) tabs.push(["ammo", "תחמושת"]);
+    if (res.canBunker && !res.canManage && !res.canMedic) tabs.push(["req", "החתמה"]);
     if (res.canPlatoon) tabs.push(["mine", "ציוד מחלקתי"]);
     if (!tabs.some(t => t[0] === gearTab)) gearTab = tabs[0][0];
-    document.getElementById("gearTitle").textContent = res.canManage || res.canMedic ? "ציוד פלוגה" : res.canBunker ? "ציוד בונקר" : "ציוד מחלקתי";
+    document.getElementById("gearTitle").textContent = res.canManage || res.canMedic ? "ציוד פלוגה" : res.canBunker ? "תחמושת" : "ציוד מחלקתי";
     document.getElementById("gearTabs").innerHTML = tabs.length > 1 ? tabs.map(t => `<button type="button" data-t="${t[0]}" onclick="gearGo('${t[0]}')">${escapeHtml(t[1])}</button>`).join("") : "";
     gearRender();
   }
@@ -4418,7 +4426,7 @@
   function gearRender() {
     document.querySelectorAll("#gearTabs button").forEach(b => b.classList.toggle("on", b.dataset.t === gearTab));
     const body = document.getElementById("gearBody");
-    body.innerHTML = { stock: gearStockHtml, sgt: gearSgtHtml, req: gearReqHtml, mine: gearMineHtml }[gearTab]();
+    body.innerHTML = { stock: gearStockHtml, sgt: gearSgtHtml, req: gearReqHtml, mine: gearMineHtml, ammo: ammoHtml }[gearTab]();
     body.querySelectorAll("[data-gear-rows]").forEach(el => gearAddRow(el.dataset.gearRows));
   }
   // כל פעולה: שליחה, הודעה, וטעינה מחדש מהשרת
@@ -4510,6 +4518,73 @@
     if (qty && !signerKey) { toast("חובה לבחור מי חתום על הציוד", "err"); return; }
     const go = () => gearDo({ action: "gear_stock_edit", id, qty, signerKey, serial: v("ge-serial"), note: v("ge-note") }, btn);
     if (qty === 0) confirmModal("הסרה מהמלאי", `להסיר את ${s.item} (${s.qty}) מציוד הפלוגה?`, "הסר", go); else go();
+  }
+
+  // --- תחמושת: משימות ובונקר ---
+  let ammoLoc = "בונקר", ammoCounting = false;
+  const ammoWhen = t => t ? fmtTime(t) : "";
+  function ammoGo(n) { ammoLoc = n; ammoCounting = false; gearRender(); }
+  function ammoToggle(id) { document.getElementById(id).classList.toggle("hidden"); }
+  function ammoMoveForm(i, from, key, max) {
+    const to = ["בונקר"].concat(gearData.ammo.targets).filter(n => n !== from);
+    return `<div id="amv_${i}" class="hidden ammo-form"><div class="gear-line"><input type="number" class="g-qty" min="1" max="${max}" value="${max}" inputmode="numeric" aria-label="כמות"><select class="a-to" aria-label="לאן"><option value="">-- לאן --</option>${to.map(n => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join("")}</select></div>
+      <button type="button" class="btn-action btn-success" data-from="${escapeHtml(from)}" data-key="${escapeHtml(key)}" data-max="${max}" onclick="ammoMove(this)">העבר</button></div>`;
+  }
+  function ammoHtml() {
+    const a = gearData.ammo, names = ["בונקר"].concat(a.missions.map(m => m.name));
+    if (!names.includes(ammoLoc)) ammoLoc = "בונקר";
+    const bad = n => a.missing.some(m => m.mission === n), mis = a.missing.map((m, i) => ammoMissCard(m, i)).join("");
+    return (mis ? `<div class="home-sec">חוסרים שדווחו</div>${mis}` : "") +
+      `<div class="ammo-chips">${names.map((n, i) => `<button type="button" class="${n === ammoLoc ? "on" : ""}${bad(n) ? " bad" : ""}" onclick="ammoGo(${i} ? gearData.ammo.missions[${i} - 1].name : 'בונקר')">${escapeHtml(n)}</button>`).join("")}</div>` +
+      (ammoLoc === "בונקר" ? ammoBunkerHtml(a) : ammoMissionHtml(a.missions.find(m => m.name === ammoLoc), a));
+  }
+  function ammoMissCard(m, i) {
+    const lack = m.need - m.count, b = gearData.ammo.bunker.filter(s => s.qty > 0), base = t => t.split(" · ")[0];
+    const best = b.find(s => s.label === m.item) || b.find(s => gearCanon(s.item) === gearCanon(base(m.item)));
+    return `<div class="item-box gear-pend"><b>${escapeHtml(m.mission)}</b><div>${escapeHtml(m.item)}: נספרו ${m.count} מתוך ${m.need}</div><div class="mc-muted">דיווח: ${escapeHtml(m.cmdr)}, ${ammoWhen(m.at)}${m.note ? " · " + escapeHtml(m.note) : ""}</div>
+      <div class="ammo-btns"><button type="button" class="btn-mini" onclick="ammoToggle('ams_${i}')">השלם מהבונקר</button><button type="button" class="btn-mini" onclick="ammoMissDo(${i}, 'update', this)">עדכן ל-${m.count}</button><button type="button" class="btn-mini" onclick="ammoMissDo(${i}, 'found', this)">נמצא</button></div>
+      <div id="ams_${i}" class="hidden ammo-form">${b.length ? `<div class="gear-line"><input type="number" class="g-qty" min="1" value="${best ? Math.min(lack, best.qty) : lack}" inputmode="numeric" aria-label="כמות"><select class="a-to" aria-label="פריט מהבונקר"><option value="">-- פריט מהבונקר --</option>${b.map(s => `<option value="${escapeHtml(s.id)}"${best && s.id === best.id ? " selected" : ""}>${escapeHtml(s.label)} (יש ${s.qty})</option>`).join("")}</select></div>
+      <button type="button" class="btn-action btn-success" onclick="ammoMissDo(${i}, 'bunker', this)">השלם</button>` : '<div class="mc-muted">הבונקר ריק.</div>'}</div></div>`;
+  }
+  function ammoMissDo(i, how, btn) {
+    const m = gearData.ammo.missing[i], payload = { action: "ammo_missing", id: m.id, how };
+    if (how === "bunker") {
+      const f = btn.parentElement; payload.key = f.querySelector(".a-to").value; payload.qty = Number(f.querySelector(".g-qty").value);
+      if (!payload.key) { toast("נא לבחור פריט מהבונקר", "err"); return; }
+      if (!Number.isInteger(payload.qty) || payload.qty < 1) { toast("כמות לא תקינה", "err"); return; }
+      gearDo(payload, btn); return;
+    }
+    confirmModal(how === "found" ? "החוסר נמצא?" : "עדכון הכמות", how === "found" ? `${m.item} ב${m.mission}: הכמות הרשומה לא תשתנה.` : `${m.item} ב${m.mission}: יהיה רשום ${m.count} במקום ${m.need}.`, "אישור", () => gearDo(payload, btn));
+  }
+  function ammoMissionHtml(m, a) {
+    const l = m.last;
+    return `<div class="item-box"><b>${escapeHtml(m.name)}</b><div class="mc-muted">${l ? `חתם לאחרונה: ${escapeHtml(l.name)}, ${ammoWhen(l.at)}${l.by && l.by !== l.name ? ` (מילא: ${escapeHtml(l.by)})` : ""}` : "עוד לא מולא שבצקון למשימה"}</div>
+      ${m.items.map((x, i) => { const s = a.missing.find(z => z.mission === m.name && z.item === x.label);
+        return `<div class="gear-li ammo-li"><div><b>${escapeHtml(x.label)}</b>${s ? ` <span class="chip bad">נספרו ${s.count}/${s.need}</span>` : ""}</div><span class="ammo-q">${x.qty}</span><button type="button" class="btn-mini" onclick="ammoToggle('amv_${i}')">העבר</button></div>${ammoMoveForm(i, m.name, x.label, x.qty)}`; }).join("") || '<div class="mc-muted">אין תחמושת במשימה.</div>'}</div>`;
+  }
+  function ammoBunkerHtml(a) {
+    const last = `<div class="mc-muted">${a.counted ? `נספר לאחרונה: ${ammoWhen(a.counted.at)}, ${escapeHtml(a.counted.by)}` : "עוד לא נספר"}</div>`;
+    if (ammoCounting) return `<div class="item-box"><b>ספירת מלאי בבונקר</b><div class="mc-muted">רשום כמה יש בפועל מכל דבר.</div>
+      ${a.bunker.map(s => `<label class="gear-li ammo-li"><span><b>${escapeHtml(s.label)}</b><span class="mc-muted" style="display:block;">רשום ${s.qty}</span></span><input type="number" class="ammo-c" data-id="${escapeHtml(s.id)}" min="0" inputmode="numeric" aria-label="כמות"></label>`).join("")}
+      <div class="btn-row"><button type="button" class="btn-action btn-success" onclick="ammoCountSave(this)">שמור ספירה</button><button type="button" class="btn-action btn-secondary" onclick="ammoGo('בונקר')">ביטול</button></div></div>`;
+    return `<div class="item-box"><b>בונקר</b>${last}
+      ${a.bunker.length ? '<button type="button" class="btn-action btn-secondary" onclick="ammoCounting=true;gearRender()">ספירת מלאי</button>' : ""}
+      ${a.bunker.map((s, i) => `<div class="gear-li ammo-li"><div><b>${escapeHtml(s.label)}</b>${s.out ? `<div class="mc-muted">עוד ${s.out} חתומים אצל חיילים</div>` : ""}</div><span class="ammo-q">${s.qty}</span>${s.qty ? `<button type="button" class="btn-mini" onclick="ammoToggle('amv_${i}')">העבר</button>` : ""}</div>${s.qty ? ammoMoveForm(i, "בונקר", s.id, s.qty) : ""}`).join("") || '<div class="mc-muted">הבונקר ריק.</div>'}</div>
+      ${gearData.canManage ? "" : `<datalist id="gearNames">${[...new Set(a.bunker.map(s => s.item))].map(n => `<option value="${escapeHtml(n)}"></option>`).join("")}</datalist><details class="gear-add"><summary>הוספת תחמושת לבונקר</summary>${gearForm("gearAddRows", "add")}<input type="text" id="gearAddNote" placeholder="הערה (לא חובה)"><button type="button" class="btn-action btn-success" onclick="gearAddSave(this)">הוסף</button></details>`}`;
+  }
+  function ammoMove(btn) {
+    const f = btn.parentElement, qty = Number(f.querySelector(".g-qty").value), to = f.querySelector(".a-to").value, max = Number(btn.dataset.max);
+    if (!to) { toast("נא לבחור לאן להעביר", "err"); return; }
+    if (!Number.isInteger(qty) || qty < 1 || qty > max) { toast(`כמות בין 1 ל-${max}`, "err"); return; }
+    gearDo({ action: "ammo_move", from: btn.dataset.from, to, key: btn.dataset.key, qty }, btn);
+  }
+  function ammoCountSave(btn) {
+    const counts = [...document.querySelectorAll(".ammo-c")].map(i => ({ id: i.dataset.id, count: i.value.trim() }));
+    const empty = counts.find(c => !/^\d{1,4}$/.test(c.count)), row = id => gearData.ammo.bunker.find(s => s.id === id);
+    if (empty) { toast(`יש לרשום כמה יש: ${row(empty.id).label}`, "err"); const el = document.querySelector(`.ammo-c[data-id="${empty.id}"]`); el.focus(); return; }
+    const diff = counts.filter(c => Number(c.count) !== row(c.id).qty);
+    const go = async () => { const r = await gearDo({ action: "ammo_count", counts }, btn); if (r && isOk(r)) { ammoCounting = false; if (currentScreen === "gear") gearRender(); } };
+    if (diff.length) confirmModal("יש הבדלים", diff.map(c => `${row(c.id).label}: רשום ${row(c.id).qty}, נספר ${c.count}`).join("\n") + "\n\nהכמות הרשומה תתעדכן לפי הספירה.", "שמור", go); else go();
   }
 
   // --- מפל"ג: סמלים ודרישות ---
