@@ -1540,7 +1540,10 @@
   function rangesOverlap(a, b) { return Boolean(a && b && a.s < b.e && b.s < a.e); }
   // היזומה יכולה לצאת על בסיס כיתת הכוננות: אותו חייל בשתיהן הוא לא כפל שיבוץ
   const SHV_SHARED = ["יזומה", "כיתת כוננות"];
-  const shvShared = (a, b) => a !== b && SHV_SHARED.includes(a) && SHV_SHARED.includes(b);
+  // המיני שבצ"ק של חווה 5 ("חווה 5 - מגדל", "חווה 5 - צומת"): מי שמשובץ בחווה 5 עושה גם את המשמרות שבתוכה
+  let shvFarmTask = "חווה 5";
+  const farmSub = t => cleanHebrewText(t).indexOf(shvFarmTask + " - ") === 0;
+  const shvShared = (a, b) => a === shvFarmTask ? farmSub(b) : b === shvFarmTask ? farmSub(a) : a !== b && SHV_SHARED.includes(a) && SHV_SHARED.includes(b);
   function shvClash(a, b) { return rangesOverlap(a.range, b.range) && !shvShared(a.taskName, b.taskName); }
 
   let toastTimer = null;
@@ -3222,9 +3225,21 @@
   let shvStage1Summary = [];
   let shvSkelPlatoons = [];
 
-  let shvFarmTask = "חווה 5", shvLastSplit = null;
+  let shvLastSplit = null;
   let shvFarmPick = null; // { date, fw } - כדי לא לשאול פעמיים על אותו תאריך
   const SHV_FARM_PEOPLE = 12;  // כמה חיילים יורדים מהמצבה של המחלקה שבחווה 5
+  const SHV_FARM_WHOLE = ["מחלקה 1"];  // כשהיא בחווה 5 כל המחלקה שם, ולא מקבלת משימות אחרות
+  const SHV_FARM_HELP = ["מחלקה 3"];   // כשהיא בחווה 5 את הצומת משלימות המחלקות האחרות
+  const isFarmJunction = sh => farmSub(sh.taskName) && sh.taskName.includes("צומת");
+  // משימה שהמחלקה שבחווה 5 עושה במסגרת החווה
+  const inFarm = (sh, farmFw) => isFarmShift(sh) || (farmSub(sh.taskName) && !(isFarmJunction(sh) && SHV_FARM_HELP.includes(farmFw)));
+  // כשהצומת אצל מחלקות אחרות, צריך בחווה 5 פחות חיילים
+  function shvFarmNeed() {
+    const farm = shvSkeletonShifts.find(isFarmShift); if (!farm) return;
+    if (farm.baseSoldiers === undefined) farm.baseSoldiers = farm.reqSoldiers;
+    const fw = shvFarmFw(), away = shvSkeletonShifts.reduce((n, sh, i) => n + (isFarmJunction(sh) && shvSkelPlatoons[i] !== fw ? shvPeople(sh) : 0), 0);
+    farm.reqSoldiers = Math.max(0, farm.baseSoldiers - away);
+  }
   const shvPeople = sh => sh.reqCmdrs + sh.reqSoldiers;
   const isFarmShift = sh => cleanHebrewText(sh.taskName) === shvFarmTask;
   function shvFarmFw() { const i = shvSkeletonShifts.findIndex(isFarmShift); return i === -1 ? "" : shvSkelPlatoons[i]; }
@@ -3235,7 +3250,7 @@
     const w = {};
     SHAVZAK_PLATOONS.forEach(p => {
       const s = shvStage1Summary.find(x => x.framework === p) || {};
-      w[p] = Math.max(0, shvExpected(s) - (p === farmFw ? SHV_FARM_PEOPLE : 0));
+      w[p] = Math.max(0, shvExpected(s) - (p !== farmFw ? 0 : SHV_FARM_WHOLE.includes(p) ? Infinity : SHV_FARM_PEOPLE));
     });
     return w;
   }
@@ -3252,13 +3267,14 @@
       const at = items.filter(y => y.r.s <= x.r.s && x.r.s < y.r.e);
       const cnt = t => at.filter(y => y.task === t).reduce((n, y) => n + y.n, 0);
       o.peak = Math.max(o.peak, at.reduce((n, y) => n + y.n, 0) - Math.min(cnt(SHV_SHARED[0]), cnt(SHV_SHARED[1])));
-      items.slice(i + 1).forEach(y => { if (shvShared(x.task, y.task) && rangesOverlap(x.r, y.r)) add(-Math.min(x.n, y.n), { s: Math.max(x.r.s, y.r.s), e: Math.min(x.r.e, y.r.e) }); });
+      items.slice(i + 1).forEach(y => { if (!x.farm && !y.farm && shvShared(x.task, y.task) && rangesOverlap(x.r, y.r)) add(-Math.min(x.n, y.n), { s: Math.max(x.r.s, y.r.s), e: Math.min(x.r.e, y.r.e) }); });
     });
     return o;
   }
   function shvLoads() {
-    const out = {};
-    SHAVZAK_PLATOONS.forEach(p => { out[p] = shvLoadOf(shvSkeletonShifts.filter((sh, i) => shvSkelPlatoons[i] === p).map(shvItem).filter(Boolean)); });
+    const out = {}, farm = shvFarmFw();
+    // המשמרות שבתוך חווה 5 נעשות ע"י מי שכבר נספר בחווה
+    SHAVZAK_PLATOONS.forEach(p => { out[p] = shvLoadOf(shvSkeletonShifts.filter((sh, i) => shvSkelPlatoons[i] === p && !(p === farm && farmSub(sh.taskName))).map(shvItem).filter(Boolean)); });
     return out;
   }
 
@@ -3266,13 +3282,13 @@
   // בין חלוקות דומות מעדיפים לא לחזור על המשמרות של אתמול
   function suggestSplit(farmFw) {
     const w = shvWeights(farmFw), fws = SHAVZAK_PLATOONS.filter(p => w[p] > 0);
-    const out = shvSkeletonShifts.map(sh => isFarmShift(sh) ? farmFw : (fws[0] || "מחלקה 1"));
+    const out = shvSkeletonShifts.map(sh => inFarm(sh, farmFw) ? farmFw : (fws[0] || "מחלקה 1"));
     if (fws.length < 2) return out;
     const last = (shvLastSplit && shvLastSplit.yesterday) || {};
     const items = shvSkeletonShifts.map((sh, i) => {
-      const x = shvItem(sh) || { task: sh.taskName, r: { s: 0, e: 0 }, n: 0, farm: isFarmShift(sh) };
-      return Object.assign(x, { i, h: x.n * (x.r.e - x.r.s) / 60, last: last[`${sh.taskName}__${sh.shiftNumber}`] });
-    }).filter(x => !x.farm).sort((a, b) => b.h - a.h || a.i - b.i);
+      const x = shvItem(sh) || { task: sh.taskName, r: { s: 0, e: 0 }, n: 0 };
+      return Object.assign(x, { i, skip: inFarm(sh, farmFw), h: x.n * (x.r.e - x.r.s) / 60, last: last[`${sh.taskName}__${sh.shiftNumber}`] });
+    }).filter(x => !x.skip).sort((a, b) => b.h - a.h || a.i - b.i);
     const W = fws.reduce((n, p) => n + w[p], 0);
     const cost = at => {
       const L = fws.map((p, k) => shvLoadOf(items.filter((x, j) => at[j] === k)));
@@ -3342,7 +3358,7 @@
       return `<tr><td style="font-weight:bold;color:var(--ink);white-space:nowrap;">${escapeHtml(p)}${p === farm ? '<div class="mc-muted">בחווה 5</div>' : ""}</td><td>${s.mobilized || 0}</td><td>${shvExpected(s)}</td><td>${w[p]}</td><td>${num(l.hours)}</td><td style="font-weight:bold;color:${over ? "var(--signal)" : "var(--olive)"};">${w[p] ? num(l.hours / w[p]) : "-"}</td></tr>${over ? `<tr><td colspan="6" style="color:var(--signal);font-size:0.78rem;">${escapeHtml(p)}: צריך ${l.peak} חיילים באותה שעה, דווחו ${s.totalCount} נוכחים</td></tr>` : ""}`;
     }).join("");
     document.getElementById("shvSummaryTableContainer").innerHTML = `<table class="summary-table"><thead><tr><th>מסגרת</th><th>ימ"מ</th><th>נוכחים (2/3)</th><th>לחלוקה</th><th>שעות</th><th>שעות לחייל</th></tr></thead><tbody>${rows}</tbody></table>
-      <div class="mc-muted" style="margin-top:6px;">כמות הימ"מים קבועה לכל מחלקה. מהמחלקה שבחווה 5 יורדים ${SHV_FARM_PEOPLE}. השעות בלי חווה 5. יזומה וכוננות באותה מחלקה: האנשים המשותפים נספרים פעם אחת.</div>`;
+      <div class="mc-muted" style="margin-top:6px;">כמות הימ"מים קבועה לכל מחלקה. ${farm ? escapeHtml(farm) + " בחווה 5: " + (SHV_FARM_WHOLE.includes(farm) ? "כל המחלקה שם" : SHV_FARM_HELP.includes(farm) ? "את הצומת משלימות המחלקות האחרות" : `יורדים ${SHV_FARM_PEOPLE}`) + ". " : ""}השעות בלי חווה 5. יזומה וכוננות באותה מחלקה: האנשים המשותפים נספרים פעם אחת.</div>`;
   }
 
   async function renderStage1TasksList(existingRows) {
@@ -3386,6 +3402,7 @@
   }
 
   function renderSkeletonTable() {
+    shvFarmNeed();
     const listDiv = document.getElementById("skeletonTasksList");
     const tasksOrder = [];
     shvSkeletonShifts.forEach(sh => { if (!tasksOrder.includes(sh.taskName)) tasksOrder.push(sh.taskName); });
@@ -3415,7 +3432,13 @@
     updateStage1Demand();
   }
 
-  function setSkel(idx, p) { shvSkelPlatoons[idx] = p; renderSkeletonTable(); }
+  function setSkel(idx, p) {
+    const old = shvSkelPlatoons[idx];
+    shvSkelPlatoons[idx] = p;
+    // החלפת המחלקה שבחווה 5 מעבירה איתה גם את המשמרות שבתוך החווה
+    if (isFarmShift(shvSkeletonShifts[idx])) shvSkeletonShifts.forEach((sh, i) => { if (farmSub(sh.taskName) && shvSkelPlatoons[i] === old) shvSkelPlatoons[i] = p; });
+    renderSkeletonTable();
+  }
 
   // שעות גמישות: שינוי שעות, הוספה ומחיקה של משמרות
   function setSkelHours(idx, which, val) {
@@ -3929,13 +3952,15 @@
       const mine = assign[s.personalNumber] || [];
       const overlap = mine.find(a => shvClash(a, row));
       const y = shvState.yesterday[s.personalNumber];
-      const hours = mine.reduce((n, a) => n + (a.range ? (a.range.e - a.range.s) / 60 : 0), 0);
+      const hours = mine.filter(a => !(a.taskName === shvFarmTask && mine.some(b => farmSub(b.taskName)))).reduce((n, a) => n + (a.range ? (a.range.e - a.range.s) / 60 : 0), 0);
       return { mine, overlap, y, hours };
     };
+    // במשמרת שבתוך חווה 5: קודם מי שכבר משובץ לחווה
+    const farmFirst = x => farmSub(row.taskName) && x.i.mine.some(a => a.taskName === shvFarmTask) ? 0 : 1;
     // סדר: מאותה מחלקה של המשמרת, לא חופפים, פחות משימות היום; למשבצת מפקד - מפקדים קודם
     list = list.map(s => ({ s, i: info(s) })).sort((a, b) =>
       ((a.s.framework === row.platoon ? 0 : 1) - (b.s.framework === row.platoon ? 0 : 1)) ||
-      ((a.i.overlap ? 1 : 0) - (b.i.overlap ? 1 : 0)) ||
+      ((a.i.overlap ? 1 : 0) - (b.i.overlap ? 1 : 0)) || (farmFirst(a) - farmFirst(b)) ||
       (wantCmdr ? (b.s.isCommander - a.s.isCommander) : (a.s.isCommander - b.s.isCommander)) ||
       (a.i.mine.length - b.i.mine.length) || a.s.name.localeCompare(b.s.name, "he"));
 
