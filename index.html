@@ -127,7 +127,8 @@
     .push-card .pc-txt span { color: var(--ink-muted); font-size: 12.5px; }
     .push-card .pc-btns { display: flex; align-items: center; gap: 4px; }
     .push-card .pc-x { width: auto; margin: 0; background: none; border: none; color: var(--ink-muted); font-size: 16px; padding: 4px 6px; cursor: pointer; }
-    .update-bar { position: fixed; left: 12px; right: 12px; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 950; display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--ink); color: var(--surface); border-radius: var(--radius-md); padding: 10px 12px; font-size: 14px; box-shadow: var(--shadow-float); max-width: 560px; margin: 0 auto; }
+    .update-bar { position: fixed; top: calc(8px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 950; display: flex; align-items: center; gap: 8px; background: var(--ink); color: var(--surface); border-radius: var(--radius-pill); padding: 6px 14px 6px 6px; font-size: 13px; white-space: nowrap; box-shadow: var(--shadow-float); touch-action: none; cursor: grab; user-select: none; }
+    .update-bar .ub-x { background: none; border: none; color: inherit; font-size: 15px; padding: 6px 8px; width: auto; margin: 0; cursor: pointer; }
     .ico { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; vertical-align: middle; }
     .mk-ok { color: var(--ok); font-weight: 700; } .mk-bad { color: var(--signal); font-weight: 700; }
     .push-hub-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-sunken); font-size: 14px; }
@@ -2303,7 +2304,19 @@
     const b = document.createElement("div");
     b.id = "updateBar";
     b.className = "update-bar";
-    b.innerHTML = `<span>גרסה חדשה של האפליקציה מוכנה</span><button type="button" class="btn-mini home" onclick="confirmLeaveShavzak(() => location.reload())">רענון</button>`;
+    b.innerHTML = `<span>גרסה חדשה</span><button type="button" class="btn-mini home" onclick="confirmLeaveShavzak(() => location.reload())">רענון</button><button type="button" class="ub-x" onclick="this.parentElement.remove()" aria-label="סגירה">✕</button>`;
+    // בועה צפה: אפשר לגרור לכל מקום
+    b.addEventListener("pointerdown", ev => {
+      if (ev.target.closest("button")) return;
+      const r = b.getBoundingClientRect(), dx = ev.clientX - r.left, dy = ev.clientY - r.top;
+      b.setPointerCapture(ev.pointerId);
+      b.onpointermove = m => {
+        b.style.transform = "none";
+        b.style.left = Math.max(4, Math.min(innerWidth - r.width - 4, m.clientX - dx)) + "px";
+        b.style.top = Math.max(4, Math.min(innerHeight - r.height - 4, m.clientY - dy)) + "px";
+      };
+      b.onpointerup = b.onpointercancel = () => { b.onpointermove = null; };
+    });
     document.body.appendChild(b);
   }
 
