@@ -6794,8 +6794,10 @@
     lines.push(`*📋 שבצקון משימה - ${e.mission}*`);
     lines.push(`📅 ${e.date} | 🕐 ${e.hours}`);
     lines.push("");
-    lines.push(`⭐ *מפקד המשימה:* ${e.cmdrs[0] || "-"}`);
-    if (e.cmdrs.length > 1) lines.push(`🎖️ *מפקדים נוספים:* ${e.cmdrs.slice(1).join(", ")}`);
+    // הטלפון מופיע ליד השם של מי ששולח. אם מי שמילא לא מפקד במשימה, הטלפון ליד "מילא"
+    const phone = currentUser && e.by === currentUser.name ? skPhone() : "", tel = n => phone && n === e.by ? `${n} 📞 ${phone}` : n;
+    lines.push(`⭐ *מפקד המשימה:* ${tel(e.cmdrs[0] || "-")}`);
+    if (e.cmdrs.length > 1) lines.push(`🎖️ *מפקדים נוספים:* ${e.cmdrs.slice(1).map(tel).join(", ")}`);
     lines.push(`🪖 *לוחמים (${e.soldiers.length}):* ${e.soldiers.join(", ") || "-"}`);
     lines.push("");
     lines.push(`🎯 *מטרות המשימה:*`);
@@ -6809,9 +6811,7 @@
     } else lines.push("🧰 *ציוד:* לא הוגדר ציוד למשימה");
     if (tasks.length) { lines.push(""); lines.push("*ביצועים:*"); tasks.forEach(c => lines.push(`${c.ok ? "✅" : "❌"} ${skTaskName(c.item)}${c.note ? ` - ${c.note}` : ""}`)); }
     lines.push("");
-    lines.push(`✍️ מילא: ${e.by}${e.ts ? ` | ${skFmtTs(e.ts)}` : ""}`);
-    const phone = currentUser && e.by === currentUser.name ? skPhone() : "";
-    if (phone) lines.push(`📞 ${phone}`);
+    lines.push(`✍️ מילא: ${e.cmdrs.includes(e.by) ? e.by : tel(e.by)}${e.ts ? ` | ${skFmtTs(e.ts)}` : ""}`);
     return lines.join("\n");
   }
 
