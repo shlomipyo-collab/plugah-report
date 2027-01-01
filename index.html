@@ -962,6 +962,9 @@
             <div id="skEqEmpty" class="sk-hint hidden">לא הוגדר ציוד למשימה הזו.</div>
             <button type="button" id="skAllOk" class="btn-mini" style="margin-bottom:8px;" onclick="skMarkAllOk()">סמן הכול כקיים</button>
             <div id="skEquipment"></div>
+            <div class="sk-step">7. הטלפון שלך</div>
+            <div class="sk-hint">יופיע בהודעת הוואטסאפ. ממלאים פעם אחת, ונשמר רק בטלפון הזה.</div>
+            <input type="text" id="skPhone" inputmode="tel" autocomplete="tel" dir="ltr" maxlength="20" style="text-align:right;" oninput="skPhoneSave(this)">
             <button type="button" id="btnSkSubmit" class="btn-action btn-success" style="margin-top:12px;" onclick="submitShavzakon(this)">שמירה ושליחה</button>
           </div>
         </div>
@@ -2739,6 +2742,7 @@
       await loadReservePlan();
     } else if (screenKey === "shavzakon") {
       document.getElementById("screenShavzakon").classList.remove("hidden");
+      document.getElementById("skPhone").value = skPhone();
       switchSkTab("fill");
       await loadShavzakonScreen();
     } else if (screenKey === "radio") {
@@ -6780,6 +6784,11 @@
     return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
   }
 
+  // הטלפון של ממלא השבצקון: נשמר רק במכשיר שלו, לא נשלח לשרת ולא נרשם בגיליון
+  const skPhoneKey = () => "skPhone:" + (currentUser ? currentUser.personalNumber : "");
+  let skPhoneMem = {}; // גיבוי כשהדפדפן חוסם שמירה במכשיר
+  function skPhone() { return lsGet(skPhoneKey()) || skPhoneMem[skPhoneKey()] || ""; }
+  function skPhoneSave(el) { el.value = el.value.replace(/[^\d+\-\s]/g, ""); skPhoneMem[skPhoneKey()] = el.value.trim(); lsSet(skPhoneKey(), el.value.trim()); }
   function skWaMessage(e) {
     const lines = [];
     lines.push(`*📋 שבצקון משימה - ${e.mission}*`);
@@ -6794,15 +6803,15 @@
     lines.push("");
     const gear = e.checks.filter(c => !skIsTask(c.item)), tasks = e.checks.filter(c => skIsTask(c.item));
     if (gear.length) {
-      const miss = gear.filter(c => !c.ok);
-      lines.push(miss.length ? `🧰 *ציוד:* ${gear.length - miss.length}/${gear.length} קיים ⚠️` : `🧰 *ציוד:* כל ${gear.length} הפריטים קיימים ✅`);
-      miss.forEach(c => lines.push(`❌ ${c.item}${c.qty ? ` ${c.count}/${c.qty}` : ""}${c.note ? ` - ${c.note}` : ""}`));
-      const qtyOk = gear.filter(c => c.ok && c.qty);
-      if (qtyOk.length) lines.push(`🔢 ${qtyOk.map(c => `${c.item} ${c.count}/${c.qty}`).join(" · ")}`);
+      const miss = gear.filter(c => !c.ok).length;
+      lines.push(miss ? `🧰 *ציוד:* ${gear.length - miss}/${gear.length} קיים ⚠️` : `🧰 *ציוד:* כל ${gear.length} הפריטים קיימים ✅`);
+      gear.forEach(c => lines.push(`${c.ok ? "✅" : "❌"} ${c.item}${c.qty ? `: ${c.count}/${c.qty}` : ""}${c.note ? ` - ${c.note}` : ""}`));
     } else lines.push("🧰 *ציוד:* לא הוגדר ציוד למשימה");
     if (tasks.length) { lines.push(""); lines.push("*ביצועים:*"); tasks.forEach(c => lines.push(`${c.ok ? "✅" : "❌"} ${skTaskName(c.item)}${c.note ? ` - ${c.note}` : ""}`)); }
     lines.push("");
     lines.push(`✍️ מילא: ${e.by}${e.ts ? ` | ${skFmtTs(e.ts)}` : ""}`);
+    const phone = currentUser && e.by === currentUser.name ? skPhone() : "";
+    if (phone) lines.push(`📞 ${phone}`);
     return lines.join("\n");
   }
 
@@ -6815,6 +6824,7 @@
     if (!start || !end) { toast("יש למלא שעת התחלה וסיום", "err"); return; }
     if (!goals) { toast("יש למלא את מטרות המשימה", "err"); document.getElementById("skGoals").focus(); return; }
     if (unmarked.length) { toast(`נשארו ${unmarked.length} פריטי ציוד לא מסומנים / לא נספרו`, "err"); const el = document.getElementById("skEq" + skState.equipment.indexOf(unmarked[0])); if (el) el.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
+    if (skPhone().replace(/\D/g, "").length < 9) { toast("יש למלא את הטלפון שלך", "err"); document.getElementById("skPhone").focus(); return; }
     setBtnBusy(btn, true, "שומר...");
     const res = await apiCall({ action: "shavzakon_submit", mission: skState.mission, cmdrs: skState.cmdrs, soldiers: skState.soldiers, start, end, goals,
       equipment: skState.equipment.map(e => ({ item: e.item, status: e.status, note: e.note, count: e.qty ? e.count : undefined })) });
